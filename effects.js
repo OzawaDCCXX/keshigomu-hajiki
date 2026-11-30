@@ -720,7 +720,7 @@
         document.body.classList.add('purge-return');
         document.body.classList.remove('purge-world');
         later(1500, () => document.body.classList.remove('purge-return'));
-        stage.classList.add('purge-strobe');
+        stage.classList.add('purge-mono', 'purge-strobe'); // ドーンの瞬間は白黒で
         later(700, () => stage.classList.remove('purge-strobe'));
         voidAnim = { t0: t + 250, ms: 900, from: 1, to: 0 };
         flashT = t;
@@ -730,7 +730,7 @@
         purgeText.classList.remove('in', 'out');
         void purgeText.offsetWidth;
         purgeText.classList.add('in');
-        const COLS = ['#ffffff', '#ffd84a', '#ff3b6b', '#6fd3ff', '#9bff8a', '#c49bff', '#ff9a3c'];
+        const COLS = ['#ffffff', '#d8d8d8', '#9a9a9a', '#ffffff', '#5a5a5a', '#ffffff', '#c0c0c0'];
         COLS.forEach((col, i) => {
           rings.push({ x: c.x, y: c.y, t0: t + i * 60, life: 0.7 + i * 0.08, size: 220 + i * 110, color: col });
         });
@@ -756,10 +756,25 @@
         for (let i = 0; i < 14; i++) tone(1800 + Math.random() * 2600, 0.6 + i * 0.07, 0.18, 'sine', 0.05);
         kick();
         later(PURGE_SHOW, () => {
+          // 5) 色が戻る：パッと色づき、色とりどりの紙吹雪。少し置いて先生の大褒めへ
+          const t2 = performance.now();
           purgeText.classList.add('out');
           later(600, () => { purgeText.hidden = true; });
-          stage.classList.remove('purging');
-          onRelease();
+          stage.classList.remove('purging', 'purge-mono');
+          stage.classList.add('purge-color');
+          later(1000, () => stage.classList.remove('purge-color'));
+          flashT = t2;
+          const COLORS = ['#ff3b6b', '#ffd84a', '#6fd3ff', '#9bff8a', '#c49bff', '#ff9a3c'];
+          COLORS.forEach((col, i) => {
+            rings.push({ x: c.x, y: c.y, t0: t2 + i * 50, life: 0.7, size: 300 + i * 120, color: col });
+          });
+          addSparks(c.x, c.y, 120, 800, COLORS, 1.2);
+          addConfetti(30, HEIGHT - 20, 440, -600, 170, 60);
+          addConfetti(WIDTH - 30, HEIGHT - 20, -440, -600, 170, 60);
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, i * 0.05, 1.3, 'triangle', 0.08));
+          noise(0, 0.6, 0.25, 7000, 0.6);
+          kick();
+          later(550, onRelease);
         });
       });
     }
@@ -780,7 +795,7 @@
       libText.hidden = true;
       purgeText.hidden = true;
       voidEl.hidden = true;
-      stage.classList.remove('timestop', 'purging', 'purge-strobe');
+      stage.classList.remove('timestop', 'purging', 'purge-strobe', 'purge-mono', 'purge-color');
       if (master) setMaster(1);
       document.body.classList.remove('purge-world', 'purge-return');
       voidAnim = null;

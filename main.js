@@ -503,7 +503,16 @@
   // ---- 祓滅（#39） ----
   // 時が止まり、光も音も消えたあと、机の上の何もかも（落書き・陣地・消しカス・定規）とふたりの穢れが消えている。
   // 相手はそこまで吹き飛ばない（一撃で落ちない決まりも効く）。放った側は反動でかなり小さくなる
-  const PURGE_PUSH = 7;
+  // 相手を机の外のはるか遠くへ消し飛ばす（姿も消す）。オンライン対戦でも同じ位置になるよう乱数は使わない
+  function blowAway(target, dir) {
+    Body.setPosition(target, Vector.add(target.position, Vector.mult(dir, 2000)));
+    Body.setVelocity(target, { x: 0, y: 0 });
+    Body.setAngularVelocity(target, 0);
+    target.plugin.fallen = true;
+    target.collisionFilter.mask = 0;
+    const g = view.eraserObject(target.plugin.player);
+    if (g) g.visible = false;
+  }
   function startPurge(attacker, target, point) {
     turn.zesshou = true;
     turn.purge = true;
@@ -515,6 +524,7 @@
       onDark: () => {
         if (id !== matchId) return;
         jin.purge(attacker, target);
+        blowAway(target, dir); // 相手の消しゴムも消し飛ぶ（机と自分だけが残る）→ 勝ちが決まる
         updateTurnLabel();
       },
       onRelease: () => {
@@ -522,9 +532,6 @@
         // 音と光が戻ったら、先生の大褒め（PERFECT!）を見せてから時が動き出す
         jin.perfect(() => {
           if (id !== matchId) return;
-          Body.setVelocity(target, Vector.mult(dir, PURGE_PUSH));
-          const cross = dir.x * attacker.velocity.y - dir.y * attacker.velocity.x;
-          Body.setAngularVelocity(target, (cross < 0 ? -1 : 1) * 0.15);
           Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
           Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
           runner.enabled = true;
@@ -850,7 +857,8 @@
     for (; steps < 900 && still < 10; steps++) {
       curveBySpin(bodies);
       Engine.update(simEngine, 1000 / 60);
-      const purge = st.zesshou && jin.canPurge(1 - player); // 祓滅は相手をそこまで飛ばさない（#39）
+      const purge = st.zesshou && jin.canPurge(1 - player); // 祓滅は相手が消し飛んで勝ち（#46）
+      if (purge) them.plugin.fallen = true;
       if (st.zesshou && !launched && !purge) {
         launched = true;
         zesshouLaunch(me, them, st.zesshouDir);
