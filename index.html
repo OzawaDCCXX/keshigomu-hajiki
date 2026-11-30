@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%B5%B6%E6%B6%88&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <header>
@@ -36,12 +36,39 @@
       </div>
     </div>
     <button id="start" class="start" type="button">対戦スタート</button>
+
+    <!-- オンライン対戦（net.js）。自分の消しゴムを選んでから、部屋をつくるか合言葉で入る -->
+    <div id="online-panel" class="online-panel" hidden>
+      <div id="online-form" class="online-form">
+        <div class="online-box">
+          <h3>部屋をつくる</h3>
+          <p>4けたの合言葉が出ます。相手に伝えてください。</p>
+          <button id="online-create" class="start" type="button">部屋をつくる</button>
+        </div>
+        <div class="online-box">
+          <h3>合言葉で入る</h3>
+          <p>相手から聞いた4けたの数字を入れてください。</p>
+          <div class="online-join">
+            <input id="online-code" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="1234" aria-label="合言葉（4けたの数字）">
+            <button id="online-join" class="start" type="button">入る</button>
+          </div>
+        </div>
+      </div>
+      <div id="online-room" class="online-room" hidden>
+        <p>合言葉</p>
+        <p id="online-code-show" class="online-code-show">----</p>
+        <button id="online-cancel" type="button">やめる</button>
+      </div>
+      <p id="online-status" class="online-status" role="status"></p>
+    </div>
   </section>
 
   <main id="stage" class="stage" hidden>
     <!-- 3Dの机と消しゴム（Three.js）の上に、入力とゲージ用のキャンバスを重ねる -->
     <canvas id="view3d" aria-hidden="true"></canvas>
     <canvas id="game"></canvas>
+    <!-- オンライン対戦の通信の状態（net.js） -->
+    <p id="net-status" class="net-status" role="status" hidden></p>
 
     <div id="result" class="result" hidden>
       <p id="result-text" class="result-text"></p>
@@ -52,18 +79,20 @@
     </div>
   </main>
 
-  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、手が指ではじきます。回転ゲージの間は、机の上に曲がっていく予想コースと回る向きの矢印が出ます。中央ならまっすぐ、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。CPU対戦では、相手も同じようにゲージを止めてはじきます。ふつうに当てただけでは一撃で落ちません。消しゴムの赤く光る所は弱点です。パワーを最大（真っ赤）にして相手の弱点に当てると、必殺「絶消」で相手を大きく吹き飛ばせます。</p>
+  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、手が指ではじきます。回転ゲージの間は、机の上に曲がっていく予想コースと回る向きの矢印が出ます。中央ならまっすぐ、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。CPU対戦では、相手も同じようにゲージを止めてはじきます。ふつうに当てただけでは一撃で落ちません。消しゴムの赤く光る所は弱点です。パワーを最大（真っ赤）にして相手の弱点に当てると、必殺「絶消」で相手を大きく吹き飛ばせます。オンライン対戦では自分の番だけ操作でき、相手が引っぱる様子やゲージもこちらの画面に出ます。</p>
 
   <!-- Matter.js（物理演算ライブラリ）をCDNから読み込む。バージョンは固定 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.20.0/matter.min.js"></script>
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=16"></script>
-  <script src="view3d.js?v=16"></script>
-  <script src="effects.js?v=16"></script>
-  <script src="main.js?v=16"></script>
-  <script src="cpu.js?v=16"></script>
-  <script src="select.js?v=16"></script>
+  <script src="erasers.js?v=17"></script>
+  <script src="view3d.js?v=17"></script>
+  <script src="effects.js?v=17"></script>
+  <script src="main.js?v=17"></script>
+  <script src="cpu.js?v=17"></script>
+  <script src="select.js?v=17"></script>
+  <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
+  <script src="net.js?v=17"></script>
 </body>
 </html>

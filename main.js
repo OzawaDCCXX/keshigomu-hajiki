@@ -96,16 +96,32 @@
   let resultTimer = 0;   // 勝利演出の後に結果を出すタイマー
   let cpuPlayer = -1;    // CPUが受け持つプレイヤー（-1 = ふたりで対戦。CPU対戦ではプレイヤー2 = 1）
   let matchId = 0;       // 試合ごとの番号（CPUが前の試合の操作を続けてしまわないように使う）
+  let online = null;     // オンライン対戦（#23）のとき { local: 自分が受け持つプレイヤー }。それ以外は null
+  let turnNo = 0;        // はじいた回数（オンライン対戦で、打ち終わりの位置合わせを取り違えないように使う）
+  let pendingSettle = null; // 相手から先に届いた打ち終わりの位置 { turnNo, state }
 
   function isCpuTurn() {
     return current === cpuPlayer;
+  }
+  // オンライン対戦で、相手（離れた所にいる人）の番か
+  function isRemoteTurn() {
+    return !!online && current !== online.local;
+  }
+  // この画面からは操作できない番（CPUか、オンラインの相手）
+  function isAutoTurn() {
+    return isCpuTurn() || isRemoteTurn();
+  }
+  // オンライン対戦なら相手に送る（net.js）
+  function netSend(kind, data) {
+    if (online && window.keshigomuNet) window.keshigomuNet.send(kind, data);
   }
 
   // 演出（effects.js）
   const fx = window.createKeshigomuEffects({ stage: document.getElementById('stage'), view, WIDTH, HEIGHT });
 
   // 弱点：4つの辺の真ん中と4つの角のどれか1か所。位置は消しゴムの中心から見た（回転前の）座標
-  function randomWeak(t) {
+  // index（0〜7）を渡すとその場所にする（オンライン対戦では部屋をつくった側が決めて送る）
+  function randomWeak(t, index) {
     const r = WEAK_SIZE * Math.sqrt(t.w * t.h);
     const cx = t.w / 2 - t.chamfer * 0.29; // 角は丸めてあるので、丸みの一番外側を角とみなす
     const cy = t.h / 2 - t.chamfer * 0.29;
@@ -113,11 +129,11 @@
       { x: t.w / 2, y: 0 }, { x: -t.w / 2, y: 0 }, { x: 0, y: t.h / 2 }, { x: 0, y: -t.h / 2 },
       { x: cx, y: cy }, { x: -cx, y: cy }, { x: cx, y: -cy }, { x: -cx, y: -cy },
     ];
-    const s = spots[Math.floor(Math.random() * spots.length)];
+    const s = spots[index !== undefined ? index % spots.length : Math.floor(Math.random() * spots.length)];
     return { x: s.x, y: s.y, r };
   }
 
-  function makeEraser(i) {
+  function makeEraser(i, weakIndex) {
     const p = PLAYERS[i];
     const t = chosen[i];
     const body = Bodies.rectangle(p.start.x, p.start.y, t.w, t.h, {
@@ -131,22 +147,27 @@
     body.plugin.player = i;
     body.plugin.type = t;
     body.plugin.fallen = false;
-    body.plugin.weak = randomWeak(t);
+    body.plugin.weak = randomWeak(t, weakIndex);
     return body;
   }
 
-  function resetGame() {
+  // opts = { weak: [弱点の場所, 弱点の場所], first: 先手 }（オンライン対戦のとき。ふだんは省略）
+  function resetGame(opts = {}) {
     erasers.forEach((b) => Composite.remove(engine.world, b));
     fx.clear();
     fx.clearWeak();
     clearTimeout(resultTimer);
     runner.enabled = true;
-    erasers = [makeEraser(0), makeEraser(1)];
+    const weak = opts.weak || [];
+    erasers = [makeEraser(0, weak[0]), makeEraser(1, weak[1])];
     Composite.add(engine.world, erasers);
     view.setErasers(erasers);
     erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
     turn = null;
-    current = 0;
+    turnNo = 0;
+    pendingSettle = null;
+    retryBtn.hidden = false;
+    current = opts.first || 0;
     phase = 'aim';
     drag = null;
     shot = null;
@@ -160,15 +181,17 @@
   function updateTurnLabel() {
     const name = PLAYERS[current].name;
     if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
-    else if (isCpuTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
-    else if (isCpuTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
-    else if (isCpuTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
+    else if (phase === 'waiting') turnEl.textContent = '相手の画面と位置を合わせています…';
+    else if (isAutoTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
+    else if (isAutoTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
+    else if (isAutoTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
     else if (isCpuTurn()) turnEl.textContent = `${name}の番（考え中…）`;
+    else if (isRemoteTurn()) turnEl.textContent = `${name}の番（待っています…）`;
     else if (shot && shot.stage === 'power') turnEl.textContent = `${name}：タップでパワーを決める`;
     else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
     else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
-    turnEl.classList.toggle('moving', phase === 'moving' || phase === 'flick');
+    turnEl.classList.toggle('moving', phase === 'moving' || phase === 'flick' || phase === 'waiting');
   }
 
   // ---- 入力（マウス・タッチ共通のポインターイベント） ----
@@ -210,7 +233,7 @@
   }
 
   canvas.addEventListener('pointerdown', (evt) => {
-    if (phase !== 'aim' || drag || shot || isCpuTurn()) return;
+    if (phase !== 'aim' || drag || shot || isAutoTurn()) return;
     const point = toWorld(evt);
     const mine = erasers[current];
     // 手番のプレイヤーの消しゴム（まわりの輪の中）を押したときだけドラッグ開始
@@ -224,10 +247,11 @@
   canvas.addEventListener('pointermove', (evt) => {
     if (drag && evt.pointerId === drag.pointerId) {
       drag.point = toWorld(evt);
+      netSend('aim', drag.point);
       return;
     }
     // ドラッグしていないときは、つかめる消しゴムの上でカーソルを変える
-    if (isCpuTurn()) {
+    if (isAutoTurn()) {
       canvas.style.cursor = 'default';
     } else if (shot) {
       canvas.style.cursor = 'pointer';
@@ -245,8 +269,9 @@
     const dir = aimDirection(erasers[current], toWorld(evt));
     drag = null;
     canvas.style.cursor = 'default';
-    if (!ok || !dir) return; // ほとんど引いていなければ取り消し
+    if (!ok || !dir) { netSend('aim', null); return; } // ほとんど引いていなければ取り消し
     shot = { stage: 'power', dir, power: 0, t0: performance.now() };
+    netSend('release', { dir });
     updateTurnLabel();
   }
 
@@ -261,15 +286,20 @@
       shot.power = powerValue(now);
       shot.stage = 'spin';
       shot.t0 = now;
+      netSend('power', { power: shot.power });
       updateTurnLabel();
       return;
     }
     // 回転も決まったら、手が指で弾くアニメーションを始める（当たった瞬間に飛ぶ）
-    startFlick(now, shot.dir, shot.power, spinValue(now));
+    const spin = spinValue(now);
+    // オンライン対戦では、はじく直前の位置もいっしょに送る（相手の画面とそろえるため）
+    netSend('shot', { dir: shot.dir, power: shot.power, spin, state: snapshot(), turnNo: turnNo + 1 });
+    startFlick(now, shot.dir, shot.power, spin);
   }
 
   function startFlick(now, dir, power, spin) {
     const body = erasers[current];
+    turnNo++;
     flick = {
       t0: now,
       body,
@@ -309,12 +339,13 @@
   function cancelShot() {
     if (!shot) return;
     shot = null;
+    netSend('cancel', null);
     updateTurnLabel();
   }
 
   // ゲージはページのどこをタップ・クリックしても止められる（ボタンの上は除く）
   window.addEventListener('pointerdown', (evt) => {
-    if (!shot || isCpuTurn() || evt.target.closest('button')) return;
+    if (!shot || isAutoTurn() || evt.target.closest('button')) return;
     if (evt.button === 2) { cancelShot(); return; } // 右クリックはやり直し
     if (evt.button !== 0) return;
     evt.preventDefault();
@@ -324,7 +355,7 @@
     if (shot) evt.preventDefault();
   });
   window.addEventListener('keydown', (evt) => {
-    if (!shot || isCpuTurn()) return;
+    if (!shot || isAutoTurn()) return;
     if (evt.key === ' ' || evt.key === 'Enter') {
       evt.preventDefault();
       if (!evt.repeat) stopGauge();
@@ -432,7 +463,9 @@
   function zesshouLaunch(attacker, target, dir) {
     target.frictionAir = ZESSHOU_AIR;
     Body.setVelocity(target, Vector.mult(dir, ZESSHOU_SPEED));
-    Body.setAngularVelocity(target, (Math.random() < 0.5 ? -1 : 1) * 0.35);
+    // 回る向きは、はじいた消しゴムが進んできた向きで決める（オンライン対戦で両方の画面がそろうよう乱数は使わない）
+    const cross = dir.x * attacker.velocity.y - dir.y * attacker.velocity.x;
+    Body.setAngularVelocity(target, (cross < 0 ? -1 : 1) * 0.35);
     // はじいた側は反動でほぼ止まる（一緒に落ちて引き分けにならないように）
     Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
     Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
@@ -481,8 +514,94 @@
       Body.setAngularVelocity(b, 0);
       b.frictionAir = b.plugin.type.frictionAir;
     });
+    if (online) {
+      // オンライン対戦：はじいた側の画面の結果を正とする。
+      // はじいた側は止まった位置を相手に送り、相手はそれを受け取ってから（位置を合わせて）ターンを終える
+      if (isRemoteTurn()) {
+        phase = 'waiting';
+        updateTurnLabel();
+        applyPendingSettle();
+        return;
+      }
+      netSend('settle', { turnNo, state: snapshot() });
+    }
     finishTurn();
   });
+
+  // ---- オンライン対戦の位置合わせ（#23） ----
+  function snapshot() {
+    return erasers.map((b) => ({ x: b.position.x, y: b.position.y, a: b.angle, f: b.plugin.fallen }));
+  }
+
+  // 送られてきた位置・向き・落ちたかどうかに合わせる（動きは止める）
+  function applyState(state) {
+    let revived = false;
+    state.forEach((s, i) => {
+      const b = erasers[i];
+      if (!b) return;
+      Body.setPosition(b, { x: s.x, y: s.y });
+      Body.setAngle(b, s.a);
+      Body.setVelocity(b, { x: 0, y: 0 });
+      Body.setAngularVelocity(b, 0);
+      b.frictionAir = b.plugin.type.frictionAir;
+      if (s.f && !b.plugin.fallen) {
+        b.plugin.fallen = true;
+        b.collisionFilter.mask = 0;
+      } else if (!s.f && b.plugin.fallen) {
+        // こちらの画面でだけ落ちていた：机の上に戻す
+        b.plugin.fallen = false;
+        b.collisionFilter.mask = 0xFFFFFFFF;
+        revived = true;
+      }
+    });
+    if (revived) {
+      view.setErasers(erasers);
+      fx.clearWeak();
+      erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
+    }
+  }
+
+  function applyPendingSettle() {
+    if (phase !== 'waiting' || !pendingSettle || pendingSettle.turnNo !== turnNo) return;
+    // 動作確認用：こちらで計算した位置と、はじいた側の位置のずれ（いちばん大きいもの）
+    window.__drift = Math.max(window.__drift || 0, ...pendingSettle.state.map((s, i) => Math.hypot(s.x - erasers[i].position.x, s.y - erasers[i].position.y)));
+    applyState(pendingSettle.state);
+    pendingSettle = null;
+    finishTurn();
+  }
+
+  // net.js が相手の操作を届ける窓口。相手の番の間だけ受け付ける
+  window.keshigomuOnline = {
+    receive(kind, d) {
+      if (!online) return;
+      if (kind === 'settle') {
+        pendingSettle = d;
+        applyPendingSettle();
+        return;
+      }
+      if (phase !== 'aim' || !isRemoteTurn()) return;
+      if (kind === 'aim') {
+        drag = d ? { pointerId: 'remote', point: d } : null;
+      } else if (kind === 'release') {
+        drag = null;
+        shot = { stage: 'power', dir: d.dir, power: 0, t0: performance.now() };
+      } else if (kind === 'power') {
+        if (!shot) return;
+        shot.power = d.power;
+        shot.stage = 'spin';
+        shot.t0 = performance.now();
+      } else if (kind === 'cancel') {
+        shot = null;
+      } else if (kind === 'shot') {
+        drag = null;
+        if (d.turnNo !== turnNo + 1) return;
+        applyState(d.state);
+        startFlick(performance.now(), d.dir, d.power, d.spin);
+        return;
+      }
+      updateTurnLabel();
+    },
+  };
 
   // 中心が机の外に出たら「落ちた」
   function markFallen(bodies) {
@@ -661,17 +780,50 @@
     resultTimer = setTimeout(show, 1400);
   }
 
-  retryBtn.addEventListener('click', resetGame);
+  retryBtn.addEventListener('click', () => {
+    // オンライン対戦では相手といっしょに始め直す（net.js が弱点と先手を決めて keshigomu:start を出す）
+    if (online) {
+      if (window.keshigomuNet) window.keshigomuNet.rematch();
+      resultTextEl.textContent = '相手と始め直しています…';
+      return;
+    }
+    resetGame();
+  });
+
+  // オンライン対戦で相手との接続が切れた／相手が部屋を出た
+  window.addEventListener('keshigomu:netlost', (evt) => {
+    if (!online || phase === 'select') return;
+    clearTimeout(resultTimer);
+    fx.clear();
+    phase = 'over';
+    drag = null;
+    shot = null;
+    runner.enabled = true;
+    online = null; // これ以降はこの画面だけの状態
+    resultTextEl.textContent = evt.detail.text;
+    resultTextEl.style.color = '#fff';
+    resultEl.classList.remove('celebrate');
+    retryBtn.hidden = true;
+    resultEl.hidden = false;
+    turnEl.textContent = '対戦終了';
+    turnEl.classList.remove('moving');
+  });
 
   // 選択画面（select.js）で「対戦スタート」が押されたら、選んだ消しゴムで始める
   // detail = { picks: [消しゴムの種類, 消しゴムの種類], cpu: CPUキャラ（ふたりで対戦なら null） }
   window.addEventListener('keshigomu:start', (evt) => {
     const { picks, cpu } = evt.detail;
+    online = evt.detail.online ? { local: evt.detail.online.local } : null;
     chosen = picks.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
     cpuPlayer = cpu ? 1 : -1;
-    PLAYERS[0].name = cpu ? 'あなた' : 'プレイヤー1';
-    PLAYERS[1].name = cpu ? cpu.name : 'プレイヤー2';
-    resetGame();
+    if (online) {
+      PLAYERS[online.local].name = 'あなた';
+      PLAYERS[1 - online.local].name = 'あいて';
+    } else {
+      PLAYERS[0].name = cpu ? 'あなた' : 'プレイヤー1';
+      PLAYERS[1].name = cpu ? cpu.name : 'プレイヤー2';
+    }
+    resetGame(online ? { weak: evt.detail.online.weak, first: evt.detail.online.first } : {});
   });
 
   // 「消しゴムを選び直す」で選択画面に戻るとき
@@ -679,6 +831,7 @@
     fx.clear();
     clearTimeout(resultTimer);
     phase = 'select';
+    online = null;
     matchId++;
     drag = null;
     shot = null;
@@ -1028,12 +1181,17 @@
     get shot() { return shot; },
     get flick() { return flick; },
     get turn() { return turn; },
+    get online() { return online; },
+    get turnNo() { return turnNo; },
+    snapshot,
     runner,
     fx,
     // 動作確認用：向き (dx, dy)・パワー 0〜1・回転 -1〜1 で今の手番の消しゴムをはじく
     debugShoot(dx, dy, power, spin = 0) {
-      if (phase !== 'aim') return false;
-      startFlick(performance.now(), Vector.normalise({ x: dx, y: dy }), power, spin);
+      if (phase !== 'aim' || isAutoTurn()) return false;
+      const dir = Vector.normalise({ x: dx, y: dy });
+      netSend('shot', { dir, power, spin, state: snapshot(), turnNo: turnNo + 1 });
+      startFlick(performance.now(), dir, power, spin);
       return true;
     },
     view,
