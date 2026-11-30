@@ -1,0 +1,91 @@
+:root {
+  --floor: #c9b28f;
+  --ink: #3a2f25;
+  --p1: #e05a47;
+  --p2: #3f7fd1;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 16px 24px;
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  background: #f4efe6;
+  color: var(--ink);
+}
+
+header { text-align: center; }
+h1 { margin: 0 0 4px; font-size: 1.6rem; }
+
+.turn {
+  margin: 0 0 10px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  font-weight: bold;
+  color: #fff;
+  background: var(--p1);
+  transition: background .2s;
+}
+.turn.p2 { background: var(--p2); }
+.turn.moving { opacity: .6; }
+
+.stage {
+  position: relative;
+  width: 100%;
+  max-width: 900px;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: var(--floor);
+  touch-action: none; /* スマホでドラッグ中に画面がスクロールしないようにする */
+  cursor: grab;
+}
+
+.result {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, .55);
+}
+.result[hidden] { display: none; }
+
+.result-text {
+  margin: 0;
+  font-size: clamp(1.8rem, 6vw, 3.4rem);
+  font-weight: bold;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, .5);
+}
+
+.result button {
+  font: inherit;
+  font-size: 1.2rem;
+  padding: 10px 28px;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+.result button:hover { background: #ffe9a8; }
+
+.help {
+  max-width: 900px;
+  margin: 12px 0 0;
+  font-size: .9rem;
+  line-height: 1.6;
+}
