@@ -112,12 +112,14 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xeadfcb);
-    scene.fog = new THREE.Fog(0xeadfcb, 1400, 2600);
+    scene.fog = new THREE.Fog(0xeadfcb, 1600, 3200);
 
     // 机を手前の斜め上から見下ろすカメラ
     const camera = new THREE.PerspectiveCamera(32, WIDTH / HEIGHT, 10, 5000);
-    const CAMERA_POS = new THREE.Vector3(0, 700, 610);
-    const CAMERA_TARGET = new THREE.Vector3(0, -40, 40);
+    // 机が広くなっても全体が入るよう、机の幅に合わせて引く（幅660のときの位置が基準）
+    const camK = DESK.w / 660;
+    const CAMERA_POS = new THREE.Vector3(0, 700 * camK, 610 * camK);
+    const CAMERA_TARGET = new THREE.Vector3(0, -40 * camK, 40 * camK);
     function resetCamera() {
       camera.position.copy(CAMERA_POS);
       camera.lookAt(CAMERA_TARGET);
@@ -451,6 +453,7 @@
       setErasers, setHand, render, pick, project, eraserDepth, addFrameHook,
       eraserObject: (i) => (eraserViews[i] ? eraserViews[i].group : null),
       scene, camera, renderer,
+      cameraHome: CAMERA_POS, cameraTarget: CAMERA_TARGET, // いつものカメラ位置と見ている点（変更しないこと）
     };
 
     function render(now) {

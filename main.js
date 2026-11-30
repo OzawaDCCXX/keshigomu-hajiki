@@ -12,7 +12,8 @@
   // ---- 画面と机の大きさ（canvas内の座標。表示サイズはCSSで伸び縮みする） ----
   const WIDTH = 900;
   const HEIGHT = 560;
-  const DESK = { x: WIDTH / 2, y: HEIGHT / 2, w: 660, h: 400 };
+  // 通常のはじきで一撃で落ちないよう、机は広め（#18）。カメラは view3d.js が机の幅に合わせて引く
+  const DESK = { x: WIDTH / 2, y: HEIGHT / 2, w: 820, h: 480 };
   const DESK_LEFT = DESK.x - DESK.w / 2;
   const DESK_RIGHT = DESK.x + DESK.w / 2;
   const DESK_TOP = DESK.y - DESK.h / 2;
@@ -22,8 +23,8 @@
   // 種類ごとの大きさ・重さなどは erasers.js の ERASER_TYPES で決める
   const TYPES = window.ERASER_TYPES;
   const PLAYERS = [
-    { name: 'プレイヤー1', color: '#e05a47', start: { x: DESK_LEFT + 150, y: DESK.y } },
-    { name: 'プレイヤー2', color: '#3f7fd1', start: { x: DESK_RIGHT - 150, y: DESK.y } },
+    { name: 'プレイヤー1', color: '#e05a47', start: { x: DESK_LEFT + 220, y: DESK.y } },
+    { name: 'プレイヤー2', color: '#3f7fd1', start: { x: DESK_RIGHT - 220, y: DESK.y } },
   ];
 
   // ---- はじく強さ（ゲージ式） ----
@@ -40,6 +41,19 @@
   const FLICK_HIT = 300;           // ゲージを止めてから指が消しゴムに当たるまで
   const FLICK_END = 900;           // 手が消えるまで
 
+  // ---- 一撃で落ちないための調整（#18） ----
+  // ふつうに当てられた消しゴムが1ターンで動ける道のりの上限。
+  // 最初の位置から机のふちまで（横220・縦240）より短くしてあるので、最初の1発では落ちない
+  const KNOCK_RANGE = 190;
+
+  // ---- 弱点と必殺「絶消」（#17） ----
+  const MAX_POWER = 0.97;          // パワーがこれ以上（ゲージが真っ赤）なら「最大」
+  const WEAK_SIZE = 0.32;          // 弱点の半径 = WEAK_SIZE × √(幅×奥行き)。小さい消しゴムほど弱点も小さい
+  const WEAK_MARGIN = 3;           // 当たり判定のおまけ（ぶつかった点は少しずれることがあるため）
+  const ZESSHOU_FREEZE = 1100;     // 絶消で時間が止まる長さ（ミリ秒）
+  const ZESSHOU_AIR = 0.02;        // 絶消で吹き飛ぶ間の空気抵抗（小さいほど遠くまで飛ぶ）
+  const ZESSHOU_SPEED = 30;        // 絶消で吹き飛ぶ速さ（この速さとAIRなら机の対角線より遠くまで飛ぶ）
+
   // 「止まった」とみなす速さ
   const STOP_SPEED = 0.08;
   const STOP_ANGULAR = 0.004;
@@ -54,6 +68,7 @@
 
   // ---- 物理エンジン ----
   const engine = Engine.create();
+  const runner = Runner.create(); // 絶消の「時間停止」では runner.enabled を false にして物理を止める
   engine.gravity.y = 0; // 真上から見ているので重力なし
   engine.gravity.x = 0;
 
@@ -77,6 +92,24 @@
   let shot = null;       // 向きを決めた後のゲージ操作 { stage: 'power'|'spin', dir, power, t0 }
   let flick = null;      // 手がはじいている最中 { t0, body, x, y, angle, dir, velocity, spin, player, hit }
   let stillFrames = 0;   // 連続して止まっているフレーム数
+  let turn = null;       // はじいた後のターンの情報 { player, maxPower, contact, zesshou }
+  let resultTimer = 0;   // 勝利演出の後に結果を出すタイマー
+
+  // 演出（effects.js）
+  const fx = window.createKeshigomuEffects({ stage: document.getElementById('stage'), view, WIDTH, HEIGHT });
+
+  // 弱点：4つの辺の真ん中と4つの角のどれか1か所。位置は消しゴムの中心から見た（回転前の）座標
+  function randomWeak(t) {
+    const r = WEAK_SIZE * Math.sqrt(t.w * t.h);
+    const cx = t.w / 2 - t.chamfer * 0.29; // 角は丸めてあるので、丸みの一番外側を角とみなす
+    const cy = t.h / 2 - t.chamfer * 0.29;
+    const spots = [
+      { x: t.w / 2, y: 0 }, { x: -t.w / 2, y: 0 }, { x: 0, y: t.h / 2 }, { x: 0, y: -t.h / 2 },
+      { x: cx, y: cy }, { x: -cx, y: cy }, { x: cx, y: -cy }, { x: -cx, y: -cy },
+    ];
+    const s = spots[Math.floor(Math.random() * spots.length)];
+    return { x: s.x, y: s.y, r };
+  }
 
   function makeEraser(i) {
     const p = PLAYERS[i];
@@ -92,14 +125,21 @@
     body.plugin.player = i;
     body.plugin.type = t;
     body.plugin.fallen = false;
+    body.plugin.weak = randomWeak(t);
     return body;
   }
 
   function resetGame() {
     erasers.forEach((b) => Composite.remove(engine.world, b));
+    fx.clear();
+    fx.clearWeak();
+    clearTimeout(resultTimer);
+    runner.enabled = true;
     erasers = [makeEraser(0), makeEraser(1)];
     Composite.add(engine.world, erasers);
     view.setErasers(erasers);
+    erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
+    turn = null;
     current = 0;
     phase = 'aim';
     drag = null;
@@ -212,7 +252,10 @@
       return;
     }
     // 回転も決まったら、手が指で弾くアニメーションを始める（当たった瞬間に飛ぶ）
-    const spin = spinValue(now);
+    startFlick(now, shot.dir, shot.power, spinValue(now));
+  }
+
+  function startFlick(now, dir, power, spin) {
     const body = erasers[current];
     flick = {
       t0: now,
@@ -220,9 +263,10 @@
       x: body.position.x,
       y: body.position.y,
       angle: body.angle,
-      dir: shot.dir,
-      velocity: Vector.mult(shot.dir, shot.power * MAX_SPEED),
+      dir,
+      velocity: Vector.mult(dir, power * MAX_SPEED),
       spin: spin * MAX_SPIN,
+      power,
       player: current,
       hit: false,
     };
@@ -236,6 +280,13 @@
     Body.setVelocity(flick.body, flick.velocity);
     Body.setAngularVelocity(flick.body, flick.spin);
     flick.hit = true;
+    turn = { player: flick.player, maxPower: flick.power >= MAX_POWER, contact: false, zesshou: false };
+    erasers.forEach((b) => {
+      b.plugin.travel = 0;
+      b.plugin.lastPos = { x: b.position.x, y: b.position.y };
+      b.frictionAir = b.plugin.type.frictionAir;
+    });
+    fx.setWeakBoost(false);
     phase = 'moving';
     stillFrames = 0;
     updateTurnLabel();
@@ -291,8 +342,95 @@
     });
   });
 
+  // ---- 弱点と絶消（#17） ----
+  // はじいた消しゴムが相手に最初に当たった瞬間だけ調べる。
+  // パワー最大で、ぶつかった点が相手の弱点の円の中なら絶消
+  Events.on(engine, 'collisionStart', (evt) => {
+    if (phase !== 'moving' || !turn || turn.contact) return;
+    const attacker = erasers[turn.player];
+    const target = erasers[1 - turn.player];
+    for (const pair of evt.pairs) {
+      const a = pair.bodyA.parent;
+      const b = pair.bodyB.parent;
+      if (!((a === attacker && b === target) || (a === target && b === attacker))) continue;
+      turn.contact = true;
+      if (!turn.maxPower) return;
+      const point = contactPoint(pair.collision);
+      if (point && isWeakHit(target, point)) startZesshou(attacker, target, point);
+      return;
+    }
+  });
+
+  // ぶつかった点（めり込んだ頂点の平均）
+  function contactPoint(collision) {
+    const n = collision.supportCount !== undefined ? collision.supportCount : collision.supports.length;
+    if (!n) return null;
+    let x = 0;
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      x += collision.supports[i].x;
+      y += collision.supports[i].y;
+    }
+    return { x: x / n, y: y / n };
+  }
+
+  // 世界の点を消しゴムの中心・向きを基準にした座標に直し、弱点の円の中か調べる
+  function isWeakHit(body, point) {
+    const local = Vector.rotate(Vector.sub(point, body.position), -body.angle);
+    const w = body.plugin.weak;
+    return Vector.magnitude(Vector.sub(local, w)) <= w.r + WEAK_MARGIN;
+  }
+
+  // 時間を止めて演出し、止まった時間が明けた瞬間に相手を吹き飛ばす
+  function startZesshou(attacker, target, point) {
+    turn.zesshou = true;
+    runner.enabled = false;
+    const away = Vector.normalise(Vector.sub(target.position, attacker.position));
+    const along = attacker.speed > 0.1 ? Vector.normalise(attacker.velocity) : away;
+    const dir = Vector.normalise(Vector.add(away, along));
+    fx.zesshou({
+      at: point,
+      target,
+      freezeMs: ZESSHOU_FREEZE,
+      onRelease: () => {
+        target.frictionAir = ZESSHOU_AIR;
+        Body.setVelocity(target, Vector.mult(dir, ZESSHOU_SPEED));
+        Body.setAngularVelocity(target, (Math.random() < 0.5 ? -1 : 1) * 0.35);
+        // はじいた側は反動でほぼ止まる（一緒に落ちて引き分けにならないように）
+        Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
+        Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
+        runner.enabled = true;
+      },
+    });
+  }
+
+  // ---- 一撃で落ちないための調整（#18） ----
+  // 当てられた側がこのターンに動いた道のりを数え、残りの道のりで止まりきれる速さになるよう
+  // 空気抵抗を強める（勢いよく飛び出して、ふちの手前でぐっと止まる）。絶消のときはかけない
+  function limitKnock() {
+    if (!turn || turn.zesshou) return;
+    const t = erasers[1 - turn.player];
+    if (t.plugin.fallen) return;
+    t.plugin.travel += Vector.magnitude(Vector.sub(t.position, t.plugin.lastPos));
+    t.plugin.lastPos = { x: t.position.x, y: t.position.y };
+    const remain = Math.max(0, KNOCK_RANGE - t.plugin.travel);
+    const v = t.speed;
+    if (v < 1e-3) return;
+    if (v >= remain) {
+      // 1フレームで残りを越えてしまう速さなら、速さそのものを落とす
+      Body.setVelocity(t, Vector.mult(t.velocity, (remain * 0.5) / v));
+      t.frictionAir = 0.5;
+      return;
+    }
+    // 空気抵抗 fa のとき、これから進む道のりは およそ v × (1 - fa) / fa
+    const base = t.plugin.type.frictionAir;
+    const need = v / (remain + v);
+    t.frictionAir = Math.max(base, need);
+  }
+
   Events.on(engine, 'afterUpdate', () => {
     if (phase !== 'moving') return;
+    limitKnock();
 
     // 中心が机の外に出たら「落ちた」
     erasers.forEach((b) => {
@@ -313,6 +451,7 @@
     erasers.forEach((b) => {
       Body.setVelocity(b, { x: 0, y: 0 });
       Body.setAngularVelocity(b, 0);
+      b.frictionAir = b.plugin.type.frictionAir;
     });
     finishTurn();
   });
@@ -324,13 +463,14 @@
     if (mineFell && theirsFell) {
       showResult('引き分け！');
     } else if (theirsFell) {
-      showResult(`${PLAYERS[current].name}の勝ち！`, current);
+      showResult(`${PLAYERS[current].name}の勝ち！`, current, turn && turn.zesshou ? '絶消！' : undefined);
     } else if (mineFell) {
       // 自分だけ落ちた（自滅）＝相手の勝ち
       showResult(`${PLAYERS[1 - current].name}の勝ち！`, 1 - current, '自滅…');
     } else {
       current = 1 - current;
       phase = 'aim';
+      turn = null;
       updateTurnLabel();
     }
   }
@@ -343,8 +483,19 @@
     resultTextEl.style.color = winner === undefined ? '#fff' : PLAYERS[winner].color;
     turnEl.textContent = '決着！';
     turnEl.classList.remove('moving');
-    resultEl.hidden = false;
-    retryBtn.focus();
+    const show = () => {
+      resultEl.hidden = false;
+      retryBtn.focus();
+    };
+    resultEl.classList.toggle('celebrate', winner !== undefined);
+    if (winner === undefined) {
+      show();
+      return;
+    }
+    // 勝ったときは、まず勝利演出を見せてから結果とボタンを出す
+    fx.victory({ winner: erasers[winner], name: PLAYERS[winner].name, color: PLAYERS[winner].color });
+    clearTimeout(resultTimer);
+    resultTimer = setTimeout(show, 1400);
   }
 
   retryBtn.addEventListener('click', resetGame);
@@ -357,6 +508,8 @@
 
   // 「消しゴムを選び直す」で選択画面に戻るとき
   window.addEventListener('keshigomu:select', () => {
+    fx.clear();
+    clearTimeout(resultTimer);
     phase = 'select';
     drag = null;
     shot = null;
@@ -572,6 +725,9 @@
         drawDeskArrow(b.position, to, powerColor(power), 6 + power * 4);
       }
       drawGauges(ctx, power, spin);
+      fx.setWeakBoost(power >= MAX_POWER);
+    } else {
+      fx.setWeakBoost(false);
     }
   }
 
@@ -642,6 +798,22 @@
     ctx.fillText('パワー', x - 10, y + h / 2);
     ctx.textAlign = 'left';
     ctx.fillText(`${Math.round(power * 100)}%`, x + w + 10, y + h / 2);
+    // 最大のときは、弱点に当てれば絶消になることを知らせる
+    if (power >= MAX_POWER) {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.font = 'bold 15px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(20,0,0,0.85)';
+      const msg = 'MAX！ 相手の光る弱点に当てると「絶消」';
+      ctx.strokeText(msg, x + w / 2, GAUGE.powerY - 16);
+      ctx.fillStyle = '#ff3b3b';
+      ctx.fillText(msg, x + w / 2, GAUGE.powerY - 16);
+      ctx.restore();
+    }
 
     // 回転：中央から左右へ動くカーソル（パワーを決めるまでは薄く表示）
     y = GAUGE.spinY;
@@ -677,7 +849,7 @@
 
   // ---- 起動（消しゴムを選ぶと resetGame で試合が始まる） ----
   requestAnimationFrame(frame);
-  Runner.run(Runner.create(), engine);
+  Runner.run(runner, engine);
 
   // 動作確認用（開発者ツールから状態を見られるようにする）
   window.keshigomu = {
@@ -686,6 +858,15 @@
     get phase() { return phase; },
     get shot() { return shot; },
     get flick() { return flick; },
+    get turn() { return turn; },
+    runner,
+    fx,
+    // 動作確認用：向き (dx, dy)・パワー 0〜1・回転 -1〜1 で今の手番の消しゴムをはじく
+    debugShoot(dx, dy, power, spin = 0) {
+      if (phase !== 'aim') return false;
+      startFlick(performance.now(), Vector.normalise({ x: dx, y: dy }), power, spin);
+      return true;
+    },
     view,
     get current() { return current; },
   };
