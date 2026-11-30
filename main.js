@@ -99,6 +99,7 @@
   let online = null;     // オンライン対戦（#23）のとき { local: 自分が受け持つプレイヤー }。それ以外は null
   let turnNo = 0;        // はじいた回数（オンライン対戦で、打ち終わりの位置合わせを取り違えないように使う）
   let pendingSettle = null; // 相手から先に届いた打ち終わりの位置 { turnNo, state }
+  let mode = 'classic';  // あそびかた：'classic' はじき落とし / 'jintori' 陣取り（消す）（#25）
 
   function isCpuTurn() {
     return current === cpuPlayer;
@@ -118,6 +119,21 @@
 
   // 演出（effects.js）
   const fx = window.createKeshigomuEffects({ stage: document.getElementById('stage'), view, WIDTH, HEIGHT });
+  // 陣取り（消す）モードの盤面と採点の演出（jintori.js）
+  const jin = window.createJintori({ engine, view, fx, stage: document.getElementById('stage'), WIDTH, HEIGHT, DESK, PLAYERS });
+  function isJintori() {
+    return mode === 'jintori';
+  }
+  // 空気抵抗のふだんの値（陣取りモードで大きくなると強くなる）
+  function airOf(b) {
+    return b.plugin.air || b.plugin.type.frictionAir;
+  }
+  // 大きさの倍率を入れた消しゴムの形（手の位置やつかめる範囲に使う）
+  function sizeOf(b) {
+    const t = b.plugin.type;
+    const s = b.plugin.scale || 1;
+    return s === 1 ? t : { ...t, w: t.w * s, h: t.h * s };
+  }
 
   // 弱点：4つの辺の真ん中と4つの角のどれか1か所。位置は消しゴムの中心から見た（回転前の）座標
   // index（0〜7）を渡すとその場所にする（オンライン対戦では部屋をつくった側が決めて送る）
@@ -148,6 +164,10 @@
     body.plugin.type = t;
     body.plugin.fallen = false;
     body.plugin.weak = randomWeak(t, weakIndex);
+    body.plugin.weakBase = body.plugin.weak; // 陣取りモードで大きくなったときの元の弱点
+    body.plugin.scale = 1;
+    body.plugin.kasu = 0;
+    body.plugin.air = t.frictionAir;
     return body;
   }
 
@@ -163,6 +183,8 @@
     Composite.add(engine.world, erasers);
     view.setErasers(erasers);
     erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
+    if (isJintori()) jin.start(erasers);
+    else jin.stop();
     turn = null;
     turnNo = 0;
     pendingSettle = null;
@@ -182,6 +204,7 @@
     const name = PLAYERS[current].name;
     if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
     else if (phase === 'waiting') turnEl.textContent = '相手の画面と位置を合わせています…';
+    else if (phase === 'grading') turnEl.textContent = '先生が採点しています…';
     else if (isAutoTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
     else if (isAutoTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
     else if (isAutoTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
@@ -191,7 +214,7 @@
     else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
     else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
-    turnEl.classList.toggle('moving', phase === 'moving' || phase === 'flick' || phase === 'waiting');
+    turnEl.classList.toggle('moving', phase === 'moving' || phase === 'flick' || phase === 'waiting' || phase === 'grading');
   }
 
   // ---- 入力（マウス・タッチ共通のポインターイベント） ----
@@ -225,7 +248,7 @@
 
   // 指でも押しやすいよう、消しゴム本体より少し広い範囲（目印の輪）でつかめる
   function grabRadius(body) {
-    return Math.max(body.plugin.type.w * 0.6, 48);
+    return Math.max(sizeOf(body).w * 0.6, 48);
   }
   function canGrab(body, point) {
     return Query.point([body], point).length > 0
@@ -327,8 +350,9 @@
     erasers.forEach((b) => {
       b.plugin.travel = 0;
       b.plugin.lastPos = { x: b.position.x, y: b.position.y };
-      b.frictionAir = b.plugin.type.frictionAir;
+      b.frictionAir = airOf(b);
     });
+    jin.beginTurn(erasers);
     fx.setWeakBoost(false);
     phase = 'moving';
     stillFrames = 0;
@@ -365,9 +389,11 @@
   });
 
   // ---- 毎フレームの判定 ----
+  // 陣取りモードで大きくなった消しゴムは、そのぶん机のふちの手前で落ちる（はみ出しやすい）
   function isOffDesk(body) {
     const { x, y } = body.position;
-    return x < DESK_LEFT || x > DESK_RIGHT || y < DESK_TOP || y > DESK_BOTTOM;
+    const m = ((body.plugin.scale || 1) - 1) * body.plugin.type.h * 0.6;
+    return x < DESK_LEFT + m || x > DESK_RIGHT - m || y < DESK_TOP + m || y > DESK_BOTTOM - m;
   }
 
   // 回転している消しゴムは、回転の向きへ少しずつ進路が曲がる
@@ -396,11 +422,16 @@
   // はじいた消しゴムが相手に最初に当たった瞬間だけ調べる。
   // パワー最大で、ぶつかった点が相手の弱点の円の中なら絶消
   Events.on(engine, 'collisionStart', (evt) => {
-    if (phase !== 'moving' || !turn || turn.contact) return;
+    if (phase !== 'moving' || !turn) return;
+    if (turn.contact) {
+      jin.onCollision(evt.pairs, turn, erasers);
+      return;
+    }
     const attacker = erasers[turn.player];
     const target = erasers[1 - turn.player];
     const point = firstContact(evt.pairs, turn, attacker, target);
     if (point) startZesshou(attacker, target, point);
+    else jin.onCollision(evt.pairs, turn, erasers);
   });
 
   // はじいた消しゴムと相手が初めて当たったら st.contact を立て、絶消になる当たり方ならその点を返す
@@ -442,6 +473,7 @@
     turn.zesshou = true;
     runner.enabled = false;
     const dir = zesshouDir(attacker, target);
+    jin.onZesshou(attacker, target);
     fx.zesshou({
       at: point,
       target,
@@ -493,7 +525,7 @@
       return;
     }
     // 空気抵抗 fa のとき、これから進む道のりは およそ v × (1 - fa) / fa
-    const base = t.plugin.type.frictionAir;
+    const base = airOf(t);
     const need = v / (remain + v);
     t.frictionAir = Math.max(base, need);
   }
@@ -503,16 +535,17 @@
     limitKnock();
 
     markFallen(erasers);
+    jin.step(erasers);
 
-    // 机に残っている消しゴムがすべて止まるまで待つ
-    stillFrames = anyMoving(erasers) ? 0 : stillFrames + 1;
+    // 机に残っている消しゴムがすべて止まるまで待つ（スロー演出の間は待つ）
+    stillFrames = anyMoving(erasers) || jin.busy ? 0 : stillFrames + 1;
     if (stillFrames < 10) return;
 
     // 落ちたものも含め、すべてその場で止める
     erasers.forEach((b) => {
       Body.setVelocity(b, { x: 0, y: 0 });
       Body.setAngularVelocity(b, 0);
-      b.frictionAir = b.plugin.type.frictionAir;
+      b.frictionAir = airOf(b);
     });
     if (online) {
       // オンライン対戦：はじいた側の画面の結果を正とする。
@@ -543,7 +576,7 @@
       Body.setAngle(b, s.a);
       Body.setVelocity(b, { x: 0, y: 0 });
       Body.setAngularVelocity(b, 0);
-      b.frictionAir = b.plugin.type.frictionAir;
+      b.frictionAir = airOf(b);
       if (s.f && !b.plugin.fallen) {
         b.plugin.fallen = true;
         b.collisionFilter.mask = 0;
@@ -630,11 +663,35 @@
     } else if (mineFell) {
       // 自分だけ落ちた（自滅）＝相手の勝ち
       showResult(`${PLAYERS[1 - current].name}の勝ち！`, 1 - current, '自滅…');
-    } else {
-      current = 1 - current;
-      phase = 'aim';
-      turn = null;
+    } else if (isJintori()) {
+      // 陣取り：先生の採点を見せてから次の番へ。制限ターンが終わったら消した面積で勝負
+      phase = 'grading';
       updateTurnLabel();
+      const id = matchId;
+      jin.grade(() => {
+        if (id !== matchId || phase !== 'grading') return;
+        if (jin.shotsLeft <= 0) finishJintori();
+        else nextTurn();
+      });
+    } else {
+      nextTurn();
+    }
+  }
+
+  function nextTurn() {
+    current = 1 - current;
+    phase = 'aim';
+    turn = null;
+    updateTurnLabel();
+  }
+
+  function finishJintori() {
+    const [a, b] = jin.scores;
+    const note = `${a.toFixed(1)}% 対 ${b.toFixed(1)}%`;
+    if (Math.abs(a - b) < 0.05) showResult('引き分け！', undefined, note);
+    else {
+      const w = a > b ? 0 : 1;
+      showResult(`${PLAYERS[w].name}の勝ち！`, w, note);
     }
   }
 
@@ -662,11 +719,16 @@
       chamfer: { radius: t.chamfer },
       density: t.density,
       friction: 0.2,
-      frictionAir: t.frictionAir,
+      frictionAir: airOf(src),
       restitution: t.restitution,
-      angle: src.angle,
     });
+    // 陣取りモードで大きくなっていれば同じ大きさにする（向きは大きさをそろえてから）
+    const sc = src.plugin.scale || 1;
+    if (sc !== 1) Body.scale(b, sc, sc);
+    Body.setAngle(b, src.angle);
     b.plugin.type = t;
+    b.plugin.scale = sc;
+    b.plugin.air = airOf(src);
     b.plugin.weak = src.plugin.weak;
     b.plugin.fallen = src.plugin.fallen;
     b.plugin.travel = 0;
@@ -814,6 +876,8 @@
   window.addEventListener('keshigomu:start', (evt) => {
     const { picks, cpu } = evt.detail;
     online = evt.detail.online ? { local: evt.detail.online.local } : null;
+    // オンライン対戦は今のところ「はじき落とし」だけ
+    mode = !online && evt.detail.mode === 'jintori' ? 'jintori' : 'classic';
     chosen = picks.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
     cpuPlayer = cpu ? 1 : -1;
     if (online) {
@@ -829,6 +893,7 @@
   // 「消しゴムを選び直す」で選択画面に戻るとき
   window.addEventListener('keshigomu:select', () => {
     fx.clear();
+    jin.stop();
     clearTimeout(resultTimer);
     phase = 'select';
     online = null;
@@ -887,7 +952,7 @@
   // 回転ゲージの値のまま飛ばしたときの、ぶつからなかった場合のコース
   // （main.js の曲がり方と Matter.js の減速を同じ式でまねる）
   function predictPath(body, dir, power, spin) {
-    const fa = body.plugin.type.frictionAir;
+    const fa = airOf(body);
     let p = { x: body.position.x, y: body.position.y };
     let v = Vector.mult(dir, power * MAX_SPEED);
     let av = spin * MAX_SPIN;
@@ -1066,7 +1131,7 @@
       const curl = t < release ? 1 : Math.max(0, 1 - (t - release) / 110);
       const lift = Math.max(0, (t - 560) / (FLICK_END - 560));
       view.setHand({
-        x: flick.x, y: flick.y, angle: flick.angle, type: flick.body.plugin.type,
+        x: flick.x, y: flick.y, angle: flick.angle, type: sizeOf(flick.body),
         dir: flick.dir, curl, lift, alpha: 1 - lift, player: flick.player,
       });
       return;
@@ -1078,7 +1143,7 @@
       return;
     }
     view.setHand({
-      x: b.position.x, y: b.position.y, angle: b.angle, type: b.plugin.type,
+      x: b.position.x, y: b.position.y, angle: b.angle, type: sizeOf(b),
       dir, curl: 1, lift: 0, alpha: 1, player: current,
     });
   }
@@ -1183,6 +1248,8 @@
     get turn() { return turn; },
     get online() { return online; },
     get turnNo() { return turnNo; },
+    get mode() { return mode; },
+    jin,
     snapshot,
     runner,
     fx,

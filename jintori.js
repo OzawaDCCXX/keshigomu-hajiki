@@ -1,0 +1,923 @@
+// 陣取り（消す）モード（#25）
+// 机いっぱいに鉛筆の落書きや宿題が描いてあり、消しゴムが通った跡が消える。
+// 消した面積は「動いた消しゴムの持ち主」の陣地。一度消した所は奪い返せない。
+// 消した量に応じて消しカスが出て、誰でも拾える。拾うと大きく重くなり、強く当てられると飛び散って縮む。
+// 制限ターンが終わったときに消した面積が多いほうの勝ち（落としたら即勝ちは今までどおり）。
+//
+// ここは陣取りの「盤面」（落書き・陣地・消しカス）と、先生の採点の演出を受け持つ。
+// ターンの進め方や勝ち負けは main.js が決め、必要なときにここの関数を呼ぶ。
+
+(() => {
+  'use strict';
+
+  const CELL = 4;            // 陣地のマス目の大きさ（Matter 座標の px）。面積はこのマスの数で数える
+  const TEX = 2;             // 落書きの絵の細かさ（1px あたりの画素数）
+  const KASU_CELLS = 110;    // これだけのマスを消すごとに消しカスが1つ出る
+  const KASU_MAX = 500;      // 机の上に置ける消しカスの数の上限
+  const GROW = 0.035;        // 消しカス1つで面積が何割ふえるか
+  const MAX_SCALE = 1.7;     // 大きさの上限（たて・よこの倍率）
+  const AIR_PER_SCALE = 1.5; // 大きくなった分だけ空気抵抗を強める（滑る距離が短くなる）
+  const SPLIT_MIN = 5;       // これより強く当てられたら、吸収したカスが飛び散る（ぶつかる速さ）
+  const SHAVE_SLOW = 3;      // これ以上のカスを、大きい相手から飛び散らせたらスロー演出
+  const SLOW_SCALE = 0.2;    // スローのときの時間の進み（1 = ふつう）
+  const SLOW_MS = 1000;      // スローの長さ（ミリ秒、実際の時間）
+  const GRADE_MS = 1750;     // 先生の採点の長さ
+  const PEN_RED = '#e0201b';
+
+  // 毎回同じ絵になるように、決まった順で数を出す乱数
+  function seeded(seed) {
+    let s = seed;
+    return () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  window.createJintori = function createJintori(cfg) {
+    const { engine, view, fx, stage, WIDTH, HEIGHT, DESK, PLAYERS } = cfg;
+    const { Body, Events, Vector } = Matter;
+    const LEFT = DESK.x - DESK.w / 2;
+    const TOP = DESK.y - DESK.h / 2;
+    const COLS = Math.round(DESK.w / CELL);
+    const ROWS = Math.round(DESK.h / CELL);
+    const TOTAL = COLS * ROWS;
+
+    let active = false;
+    const owner = new Int8Array(TOTAL);   // -1 = まだ消していない / 0・1 = そのプレイヤーの陣地
+    let cells = [0, 0];                   // 陣地のマスの数
+    let shown = [0, 0];                   // 表示中の得点（カウントアップ用、%）
+    let gain = [0, 0];                    // このターンにふえたマスの数
+    let gainX = [0, 0];
+    let gainY = [0, 0];
+    let acc = [0, 0];                     // 消しカスになる前の消した量
+    let kasu = [];                        // 机の上の消しカス
+    let shotsDone = 0;
+    let turnsEach = 8;
+    let slow = null;                      // スロー演出 { until }
+    let grading = null;                   // 採点の演出
+    let timers = [];
+
+    // ---- 落書きの絵（キャンバス） ----
+    const doodle = document.createElement('canvas');   // 鉛筆の落書き（消すと透明になる）
+    doodle.width = DESK.w * TEX;
+    doodle.height = DESK.h * TEX;
+    const dctx = doodle.getContext('2d');
+    const tint = document.createElement('canvas');     // 陣地の色（うすく）
+    tint.width = doodle.width;
+    tint.height = doodle.height;
+    const tctx = tint.getContext('2d');
+    const shown3d = document.createElement('canvas');  // 机に貼る絵（陣地の色の上に落書きを重ねる）
+    shown3d.width = doodle.width;
+    shown3d.height = doodle.height;
+    const sctx = shown3d.getContext('2d');
+    let dirty = true;
+
+    const tex = new THREE.CanvasTexture(shown3d);
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.anisotropy = 4;
+    const sheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(DESK.w, DESK.h),
+      new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9 }),
+    );
+    sheet.rotation.x = -Math.PI / 2;
+    sheet.position.set(DESK.x - WIDTH / 2, 0.3, DESK.y - HEIGHT / 2);
+    sheet.receiveShadow = true;
+    sheet.renderOrder = 1;
+    sheet.visible = false;
+    view.scene.add(sheet);
+
+    // 鉛筆の線：少しふるえさせて手描きっぽくする
+    function pencil(g, rnd, pts, width = 2.4, alpha = 0.8) {
+      g.save();
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      for (let pass = 0; pass < 2; pass++) {
+        g.strokeStyle = `rgba(48,48,58,${alpha * (pass ? 0.45 : 0.85)})`;
+        g.lineWidth = width * TEX * (pass ? 0.6 : 1);
+        g.beginPath();
+        pts.forEach((p, i) => {
+          const j = pass ? 0.9 : 0.4;
+          const x = (p.x + (rnd() - 0.5) * j) * TEX;
+          const y = (p.y + (rnd() - 0.5) * j) * TEX;
+          if (i) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        });
+        g.stroke();
+      }
+      g.restore();
+    }
+    function circlePts(cx, cy, rx, ry, n = 28, a0 = 0, turns = 1) {
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const a = a0 + (i / n) * Math.PI * 2 * turns;
+        pts.push({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry });
+      }
+      return pts;
+    }
+    function write(g, rnd, text, x, y, size, rot = 0) {
+      g.save();
+      g.translate(x * TEX, y * TEX);
+      g.rotate(rot);
+      g.font = `bold ${size * TEX}px "Hiragino Maru Gothic ProN", "Yu Gothic", "Hiragino Sans", system-ui, sans-serif`;
+      g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(48,48,58,0.78)';
+      g.fillText(text, 0, 0);
+      g.fillStyle = 'rgba(48,48,58,0.25)';
+      g.fillText(text, 0.8 * TEX, 0.6 * TEX);
+      g.restore();
+    }
+
+    // 落書きいろいろ（机の上の座標は左上が 0,0）
+    const DOODLES = [
+      // 算数の宿題
+      (g, r, x, y) => {
+        ['3＋5＝8', '12－7＝5', '4×6＝24', '18÷3＝6'].forEach((s, i) => write(g, r, s, x, y + i * 26, 19, -0.03));
+      },
+      (g, r, x, y) => {
+        ['1/2＋1/4＝3/4', '25×4＝100', '7×8＝56'].forEach((s, i) => write(g, r, s, x, y + i * 26, 18, 0.04));
+      },
+      // 漢字の練習
+      (g, r, x, y) => {
+        ['山', '川', '森', '空'].forEach((s, i) => write(g, r, s, x + i * 34, y, 28, (r() - 0.5) * 0.2));
+        write(g, r, 'がっこう', x, y + 34, 16);
+      },
+      // にこにこの顔
+      (g, r, x, y) => {
+        pencil(g, r, circlePts(x, y, 30, 28));
+        pencil(g, r, circlePts(x - 10, y - 7, 3, 4, 10));
+        pencil(g, r, circlePts(x + 10, y - 7, 3, 4, 10));
+        const m = [];
+        for (let i = 0; i <= 12; i++) m.push({ x: x - 14 + i * (28 / 12), y: y + 8 + Math.sin((i / 12) * Math.PI) * 9 });
+        pencil(g, r, m);
+      },
+      // ほし
+      (g, r, x, y) => {
+        const pts = [];
+        for (let i = 0; i <= 5; i++) {
+          const a = -Math.PI / 2 + i * (Math.PI * 4 / 5);
+          pts.push({ x: x + Math.cos(a) * 30, y: y + Math.sin(a) * 30 });
+        }
+        pencil(g, r, pts, 2.6);
+      },
+      // ねこ
+      (g, r, x, y) => {
+        pencil(g, r, circlePts(x, y, 30, 25));
+        pencil(g, r, [{ x: x - 26, y: y - 12 }, { x: x - 22, y: y - 38 }, { x: x - 6, y: y - 24 }]);
+        pencil(g, r, [{ x: x + 26, y: y - 12 }, { x: x + 22, y: y - 38 }, { x: x + 6, y: y - 24 }]);
+        pencil(g, r, circlePts(x - 10, y - 4, 3, 3, 8));
+        pencil(g, r, circlePts(x + 10, y - 4, 3, 3, 8));
+        [-1, 1].forEach((s) => {
+          pencil(g, r, [{ x: x + s * 14, y: y + 6 }, { x: x + s * 42, y: y + 2 }], 1.6);
+          pencil(g, r, [{ x: x + s * 14, y: y + 10 }, { x: x + s * 42, y: y + 14 }], 1.6);
+        });
+      },
+      // いえ
+      (g, r, x, y) => {
+        pencil(g, r, [{ x: x - 32, y: y }, { x: x - 32, y: y + 40 }, { x: x + 32, y: y + 40 }, { x: x + 32, y: y }, { x: x - 32, y: y }]);
+        pencil(g, r, [{ x: x - 40, y: y + 2 }, { x: x, y: y - 30 }, { x: x + 40, y: y + 2 }]);
+        pencil(g, r, [{ x: x - 8, y: y + 40 }, { x: x - 8, y: y + 18 }, { x: x + 8, y: y + 18 }, { x: x + 8, y: y + 40 }]);
+      },
+      // くるま
+      (g, r, x, y) => {
+        pencil(g, r, [{ x: x - 44, y: y + 10 }, { x: x - 44, y: y - 6 }, { x: x - 22, y: y - 8 }, { x: x - 12, y: y - 26 }, { x: x + 18, y: y - 26 }, { x: x + 30, y: y - 8 }, { x: x + 44, y: y - 6 }, { x: x + 44, y: y + 10 }, { x: x - 44, y: y + 10 }]);
+        pencil(g, r, circlePts(x - 24, y + 12, 9, 9, 16));
+        pencil(g, r, circlePts(x + 24, y + 12, 9, 9, 16));
+      },
+      // うずまき
+      (g, r, x, y) => {
+        const pts = [];
+        for (let i = 0; i <= 80; i++) {
+          const a = (i / 80) * Math.PI * 7;
+          const rr = 2 + i * 0.4;
+          pts.push({ x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr });
+        }
+        pencil(g, r, pts, 2);
+      },
+      // まるばつ
+      (g, r, x, y) => {
+        [-1, 1].forEach((s) => {
+          pencil(g, r, [{ x: x + s * 13, y: y - 38 }, { x: x + s * 13, y: y + 38 }]);
+          pencil(g, r, [{ x: x - 38, y: y + s * 13 }, { x: x + 38, y: y + s * 13 }]);
+        });
+        pencil(g, r, circlePts(x - 26, y - 26, 8, 8, 14));
+        pencil(g, r, [{ x: x - 6, y: y - 6 }, { x: x + 6, y: y + 6 }]);
+        pencil(g, r, [{ x: x + 6, y: y - 6 }, { x: x - 6, y: y + 6 }]);
+        pencil(g, r, circlePts(x + 26, y + 26, 8, 8, 14));
+      },
+      // ロケット
+      (g, r, x, y) => {
+        pencil(g, r, [{ x: x, y: y - 40 }, { x: x + 14, y: y - 14 }, { x: x + 14, y: y + 24 }, { x: x - 14, y: y + 24 }, { x: x - 14, y: y - 14 }, { x: x, y: y - 40 }]);
+        pencil(g, r, circlePts(x, y - 6, 6, 6, 12));
+        pencil(g, r, [{ x: x - 14, y: y + 10 }, { x: x - 26, y: y + 30 }, { x: x - 14, y: y + 24 }]);
+        pencil(g, r, [{ x: x + 14, y: y + 10 }, { x: x + 26, y: y + 30 }, { x: x + 14, y: y + 24 }]);
+        pencil(g, r, [{ x: x - 6, y: y + 28 }, { x: x, y: y + 44 }, { x: x + 6, y: y + 28 }], 1.8);
+      },
+      // ひらがな
+      (g, r, x, y) => {
+        write(g, r, 'あいうえお', x, y, 22, -0.05);
+        write(g, r, 'かきくけこ', x, y + 28, 22, -0.02);
+      },
+      // 時間わり
+      (g, r, x, y) => {
+        write(g, r, 'げつ：こくご', x, y, 16);
+        write(g, r, 'か：さんすう', x, y + 22, 16);
+        write(g, r, 'すい：たいいく', x, y + 44, 16);
+      },
+    ];
+
+    function drawDoodles() {
+      const g = dctx;
+      const W = doodle.width;
+      const H = doodle.height;
+      g.clearRect(0, 0, W, H);
+      const rnd = seeded(20261130);
+      // 机全体のうすい鉛筆のよごれ（ここも消すときれいになる）
+      g.fillStyle = 'rgba(60,60,72,0.3)';
+      g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 1400; i++) {
+        const x = rnd() * DESK.w;
+        const y = rnd() * DESK.h;
+        const a = -0.7 + (rnd() - 0.5) * 0.4;
+        const len = 6 + rnd() * 18;
+        g.strokeStyle = `rgba(50,50,60,${0.08 + rnd() * 0.12})`;
+        g.lineWidth = (0.8 + rnd() * 1.4) * TEX;
+        g.beginPath();
+        g.moveTo(x * TEX, y * TEX);
+        g.lineTo((x + Math.cos(a) * len) * TEX, (y + Math.sin(a) * len) * TEX);
+        g.stroke();
+      }
+      // 落書きを格子状に、少しずらして並べる（真ん中のスタート位置のあたりも含めて全体に）。
+      // 種類は全部を1回ずつ使ってから混ぜ直すので、同じ絵が近くに並びにくい
+      const cols = 6;
+      const rows = 4;
+      let bag = [];
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const x = (col + 0.5) * (DESK.w / cols) + (rnd() - 0.5) * 40;
+          const y = (row + 0.5) * (DESK.h / rows) + (rnd() - 0.5) * 30;
+          if (!bag.length) bag = DOODLES.map((_, i) => i).sort(() => rnd() - 0.5);
+          const idx = bag.pop();
+          const fn = DOODLES[idx];
+          const isText = [0, 1, 2, 11, 12].includes(idx); // 文字は左上から書くので、少し左上へずらす
+          fn(g, rnd, isText ? x - 50 : x, isText ? y - 26 : y);
+        }
+      }
+      // 落書きのすき間のぐるぐる線
+      for (let i = 0; i < 26; i++) {
+        let x = rnd() * DESK.w;
+        let y = rnd() * DESK.h;
+        let a = rnd() * Math.PI * 2;
+        const pts = [{ x, y }];
+        for (let j = 0; j < 18; j++) {
+          a += (rnd() - 0.5) * 1.2;
+          x += Math.cos(a) * 6;
+          y += Math.sin(a) * 6;
+          pts.push({ x, y });
+        }
+        pencil(g, rnd, pts, 1.6, 0.6);
+      }
+    }
+
+    // ---- 陣地とマス目 ----
+    function tintColor(player) {
+      return player === 0 ? 'rgba(224,90,71,0.26)' : 'rgba(63,127,209,0.26)';
+    }
+
+    function claim(c, r, player) {
+      const i = r * COLS + c;
+      if (owner[i] !== -1) return;
+      owner[i] = player;
+      cells[player]++;
+      gain[player]++;
+      gainX[player] += LEFT + (c + 0.5) * CELL;
+      gainY[player] += TOP + (r + 0.5) * CELL;
+      acc[player]++;
+      tctx.fillStyle = tintColor(player);
+      tctx.fillRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+    }
+
+    // 消しゴムが (x, y)・向き angle にあるときの形で、落書きを消して陣地にする
+    function stamp(body, x, y, angle) {
+      const t = body.plugin.type;
+      const s = body.plugin.scale || 1;
+      const hw = (t.w * s) / 2;
+      const hh = (t.h * s) / 2;
+      const player = body.plugin.player;
+      // 落書きを消す（角の丸い四角の形に透明にする）
+      dctx.save();
+      dctx.translate((x - LEFT) * TEX, (y - TOP) * TEX);
+      dctx.rotate(angle);
+      dctx.globalCompositeOperation = 'destination-out';
+      dctx.fillStyle = '#000';
+      dctx.beginPath();
+      dctx.roundRect(-hw * TEX, -hh * TEX, hw * 2 * TEX, hh * 2 * TEX, t.chamfer * s * TEX);
+      dctx.fill();
+      dctx.restore();
+      // マス目の中心が消しゴムの形の中に入っていれば、そのマスを陣地にする
+      const R = Math.hypot(hw, hh);
+      const c0 = Math.max(0, Math.floor((x - R - LEFT) / CELL));
+      const c1 = Math.min(COLS - 1, Math.floor((x + R - LEFT) / CELL));
+      const r0 = Math.max(0, Math.floor((y - R - TOP) / CELL));
+      const r1 = Math.min(ROWS - 1, Math.floor((y + R - TOP) / CELL));
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      for (let r = r0; r <= r1; r++) {
+        const dy = TOP + (r + 0.5) * CELL - y;
+        for (let c = c0; c <= c1; c++) {
+          const dx = LEFT + (c + 0.5) * CELL - x;
+          const lx = dx * cos + dy * sin;
+          const ly = -dx * sin + dy * cos;
+          if (Math.abs(lx) <= hw && Math.abs(ly) <= hh) claim(c, r, player);
+        }
+      }
+      dirty = true;
+    }
+
+    function onDesk(x, y) {
+      return x >= LEFT && x <= LEFT + DESK.w && y >= TOP && y <= TOP + DESK.h;
+    }
+
+    // ---- 大きさ（消しカスの吸収） ----
+    function scaleFor(n) {
+      return Math.min(MAX_SCALE, Math.sqrt(1 + n * GROW));
+    }
+    function setScale(body, s) {
+      const p = body.plugin;
+      const f = s / (p.scale || 1);
+      if (Math.abs(f - 1) > 1e-4) Body.scale(body, f, f); // 重さ（質量）も面積に合わせてふえる
+      p.scale = s;
+      p.air = p.type.frictionAir * (1 + (s - 1) * AIR_PER_SCALE);
+      body.frictionAir = Math.max(body.frictionAir, p.air);
+      const w = p.weakBase;
+      if (w) p.weak = { x: w.x * s, y: w.y * s, r: w.r * s }; // 弱点も大きくなる（光の輪は3Dで一緒に大きくなる）
+    }
+    function addKasu(body, n) {
+      body.plugin.kasu = Math.max(0, (body.plugin.kasu || 0) + n);
+      setScale(body, scaleFor(body.plugin.kasu));
+    }
+
+    // ---- 消しカス ----
+    // block：このターンのうちは拾えない消しゴム（飛び散らせた本人がすぐ吸い直さないように）
+    function newKasu(x, y, vx, vy, ready, vz = 0, block = null) {
+      if (kasu.length >= KASU_MAX) return;
+      kasu.push({
+        x, y, vx, vy, z: vz > 0 ? 2 : 0, vz, ready, block,
+        rot: Math.random() * Math.PI, spin: (Math.random() - 0.5) * 0.3,
+        len: 7 + Math.random() * 7, rad: 2.4 + Math.random() * 1.6,
+      });
+    }
+
+    // 消したそばに、消しゴムの横へこぼれるように出す（そのターンのうちは拾えない）
+    function dropFrom(body) {
+      const v = body.velocity;
+      const sp = Math.hypot(v.x, v.y);
+      const dir = sp > 0.1 ? { x: v.x / sp, y: v.y / sp } : { x: Math.cos(body.angle), y: Math.sin(body.angle) };
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const perp = { x: -dir.y * side, y: dir.x * side };
+      const t = body.plugin.type;
+      const s = body.plugin.scale || 1;
+      const off = (Math.hypot(t.w, t.h) * s) / 2 * 0.62 + 4 + Math.random() * 10;
+      const back = Math.random() * 16;
+      newKasu(
+        body.position.x + perp.x * off - dir.x * back,
+        body.position.y + perp.y * off - dir.y * back,
+        perp.x * (0.3 + Math.random() * 0.9) + dir.x * Math.random() * 0.6,
+        perp.y * (0.3 + Math.random() * 0.9) + dir.y * Math.random() * 0.6,
+        false,
+      );
+    }
+
+    // body から n 個のカスを、向き dir のまわりへ飛び散らせる（すぐに拾えるが、飛び散らせた本人はこのターンは拾えない）
+    function burst(body, n, dir, speed) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.atan2(dir.y, dir.x) + (Math.random() - 0.5) * 2.6;
+        const sp = speed * (0.4 + Math.random() * 0.8);
+        newKasu(
+          body.position.x + (Math.random() - 0.5) * 10,
+          body.position.y + (Math.random() - 0.5) * 10,
+          Math.cos(a) * sp, Math.sin(a) * sp, true, 2 + Math.random() * 5, body,
+        );
+      }
+    }
+
+    // 1回の物理の更新ごとにカスを動かす（スロー演出のときはゆっくり動く）
+    function stepKasu() {
+      const ts = engine.timing.timeScale;
+      kasu = kasu.filter((k) => {
+        k.x += k.vx * ts;
+        k.y += k.vy * ts;
+        k.rot += k.spin * ts;
+        const on = onDesk(k.x, k.y);
+        if (k.z > 0 || k.vz !== 0 || !on) {
+          k.vz -= 0.35 * ts;
+          k.z += k.vz * ts;
+          if (on && k.z <= 0 && k.vz < 0) {
+            k.z = 0;
+            k.vz = -k.vz * 0.3;
+            if (k.vz < 0.8) k.vz = 0;
+          }
+        }
+        const fr = Math.pow(k.z > 0.5 ? 0.99 : 0.88, ts);
+        k.vx *= fr;
+        k.vy *= fr;
+        k.spin *= fr;
+        return k.z > -260;
+      });
+    }
+
+    // 動いている消しゴムに触れたカスを吸収する
+    function pickUp(erasers) {
+      erasers.forEach((b) => {
+        if (b.plugin.fallen || (b.speed < 0.15 && Math.abs(b.angularVelocity) < 0.003)) return;
+        const t = b.plugin.type;
+        const s = b.plugin.scale || 1;
+        const hw = (t.w * s) / 2 + 2;
+        const hh = (t.h * s) / 2 + 2;
+        const cos = Math.cos(b.angle);
+        const sin = Math.sin(b.angle);
+        let got = 0;
+        kasu = kasu.filter((k) => {
+          if (!k.ready || k.z > 8 || k.block === b) return true;
+          const dx = k.x - b.position.x;
+          const dy = k.y - b.position.y;
+          if (Math.abs(dx * cos + dy * sin) <= hw && Math.abs(-dx * sin + dy * cos) <= hh) {
+            got++;
+            return false;
+          }
+          return true;
+        });
+        if (got) {
+          addKasu(b, got);
+          fx.tone(500 + Math.min(600, b.plugin.kasu * 12), 0, 0.08, 'sine', 0.06);
+        }
+      });
+    }
+
+    // ---- 消しカスの3D表示（同じ形をたくさん描く InstancedMesh） ----
+    const kasuGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
+    kasuGeo.rotateZ(Math.PI / 2); // 長さが x 方向の、ころっとした棒
+    const kasuMesh = new THREE.InstancedMesh(
+      kasuGeo,
+      new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 1 }),
+      KASU_MAX,
+    );
+    kasuMesh.castShadow = true;
+    kasuMesh.frustumCulled = false; // 粒は机じゅうに散らばるので、画面外かどうかの判定はしない
+    kasuMesh.count = 0;
+    kasuMesh.visible = false;
+    view.scene.add(kasuMesh);
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    // ---- 先生の採点・得点の表示（2D） ----
+    const canvas = document.createElement('canvas');
+    canvas.className = 'jin-canvas';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = WIDTH * dpr;
+    canvas.height = HEIGHT * dpr;
+    const ctx = canvas.getContext('2d');
+
+    const hud = document.createElement('div');
+    hud.className = 'jin-hud';
+    hud.hidden = true;
+    hud.innerHTML = `
+      <span class="jin-score p1"><span class="jin-name"></span><b>0.0%</b></span>
+      <span class="jin-left"></span>
+      <span class="jin-score p2"><span class="jin-name"></span><b>0.0%</b></span>
+      <span class="jin-bar"><i class="b1"></i><i class="b2"></i></span>`;
+    stage.append(canvas, hud);
+    const hudScores = hud.querySelectorAll('.jin-score b');
+    const hudNames = hud.querySelectorAll('.jin-name');
+    const hudLeft = hud.querySelector('.jin-left');
+    const bar1 = hud.querySelector('.b1');
+    const bar2 = hud.querySelector('.b2');
+
+    function pct(n) { return (n / TOTAL) * 100; }
+    function updateHud() {
+      hudNames[0].textContent = PLAYERS[0].name;
+      hudNames[1].textContent = PLAYERS[1].name;
+      hudScores[0].textContent = `${shown[0].toFixed(1)}%`;
+      hudScores[1].textContent = `${shown[1].toFixed(1)}%`;
+      bar1.style.width = `${shown[0]}%`;
+      bar2.style.width = `${shown[1]}%`;
+      const left = Math.max(0, turnsEach * 2 - shotsDone);
+      hudLeft.textContent = left > 0 ? `のこり ${left} 回` : '最後の採点';
+    }
+
+    // 花丸の道すじ（画面の座標）：まん中のうずまき → まわりの花びら
+    function hanamaruPath(c, R) {
+      const pts = [];
+      for (let i = 0; i <= 50; i++) {
+        const u = i / 50;
+        const a = Math.PI + u * Math.PI * 2 * 2.2;
+        const r = R * (0.1 + 0.42 * u);
+        pts.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r * 0.92 });
+      }
+      for (let i = 0; i <= 160; i++) {
+        const a = Math.PI * 0.2 + (i / 160) * Math.PI * 2;
+        pts.push({
+          x: c.x + Math.cos(a) * R * 0.8 + Math.cos(a * 8) * R * 0.24,
+          y: (c.y + Math.sin(a) * R * 0.8 + Math.sin(a * 8) * R * 0.24),
+        });
+      }
+      return pts;
+    }
+
+    // 先生の手と赤ペン（ペン先が (x, y)）
+    function drawTeacherHand(x, y, alpha) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(x, y);
+      ctx.rotate(0.55);
+      // そで（緑のカーディガン）
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#3f6b55';
+      ctx.lineWidth = 44;
+      ctx.beginPath();
+      ctx.moveTo(30, -78);
+      ctx.lineTo(40, -260);
+      ctx.stroke();
+      ctx.strokeStyle = '#f4f0e6';
+      ctx.lineWidth = 46;
+      ctx.beginPath();
+      ctx.moveTo(30, -84);
+      ctx.lineTo(31, -92);
+      ctx.stroke();
+      // ペン
+      ctx.fillStyle = '#c91a16';
+      ctx.fillRect(-6, -118, 12, 98);
+      ctx.fillStyle = '#7a0d0a';
+      ctx.fillRect(-6, -60, 12, 5);
+      ctx.fillStyle = '#f2f2f2';
+      ctx.beginPath();
+      ctx.moveTo(-6, -20);
+      ctx.lineTo(6, -20);
+      ctx.lineTo(2, -4);
+      ctx.lineTo(-2, -4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = PEN_RED;
+      ctx.beginPath();
+      ctx.moveTo(-2, -5);
+      ctx.lineTo(2, -5);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      // 手
+      ctx.fillStyle = '#f3c9a5';
+      ctx.strokeStyle = 'rgba(150,90,60,0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(18, -62, 26, 22, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      [[-2, -36, 9, 6], [2, -46, 9, 6], [8, -54, 9, 6]].forEach(([ex, ey, rx, ry]) => {
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, rx, ry, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      ctx.beginPath(); // 親指
+      ctx.ellipse(-10, -56, 12, 7, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function stampText(sum) {
+      if (sum >= 3) return ['たいへん', 'よく', 'できました'];
+      if (sum >= 1.2) return ['よく', 'できました', ''];
+      return ['がんばり', 'ましょう', ''];
+    }
+
+    function drawStamp(x, y, lines, k) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.18);
+      const s = 1 + (1 - k) * 0.9;
+      ctx.scale(s, s);
+      ctx.globalAlpha = Math.min(1, k * 1.5) * 0.92;
+      ctx.strokeStyle = PEN_RED;
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 31, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = PEN_RED;
+      ctx.font = 'bold 12px "Hiragino Maru Gothic ProN", "Yu Gothic", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const used = lines.filter(Boolean);
+      used.forEach((l, i) => ctx.fillText(l, 0, (i - (used.length - 1) / 2) * 15));
+      ctx.restore();
+    }
+
+    function ease(t) { return t < 0 ? 0 : t > 1 ? 1 : 1 - Math.pow(1 - t, 3); }
+
+    function drawGrading(now) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      if (!grading) return;
+      const g = grading;
+      const t = now - g.t0;
+      // 花丸（ペンでなぞった分だけ）
+      const drawK = Math.max(0, Math.min(1, (t - 330) / 620));
+      const n = Math.floor(g.path.length * drawK);
+      const fade = t > GRADE_MS - 250 ? Math.max(0, (GRADE_MS - t) / 250) : 1;
+      if (n > 1) {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.strokeStyle = PEN_RED;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          if (i) ctx.lineTo(g.path[i].x, g.path[i].y);
+          else ctx.moveTo(g.path[i].x, g.path[i].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      // ハンコ
+      if (t > 1000) {
+        const k = ease((t - 1000) / 160);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        drawStamp(g.c.x + g.R * 1.25, g.c.y + g.R * 0.45, g.stamp, k);
+        ctx.restore();
+        if (!g.thumped) {
+          g.thumped = true;
+          fx.noise(0, 0.12, 0.45, 300, 0.7);
+          fx.tone(110, 0, 0.18, 'sine', 0.35, 60);
+        }
+      }
+      // ふえた得点（プレイヤーの色で、カウントアップ）
+      const up = ease((t - 550) / 650);
+      if (t > 550) {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.font = 'bold 22px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 5;
+        ctx.lineJoin = 'round';
+        let line = 0;
+        [0, 1].forEach((p) => {
+          if (!g.gains[p]) return;
+          const txt = `${PLAYERS[p].name} +${(g.gains[p] * up).toFixed(1)}%`;
+          const y = g.c.y - g.R - 8 - line * 26;
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+          ctx.strokeText(txt, g.c.x, y);
+          ctx.fillStyle = PLAYERS[p].color;
+          ctx.fillText(txt, g.c.x, y);
+          line++;
+        });
+        ctx.restore();
+        shown = [0, 1].map((p) => g.from[p] + (g.to[p] - g.from[p]) * up);
+        updateHud();
+        // カウントアップの音（だんだん高く）
+        const tick = Math.floor(up * 8);
+        if (tick > g.ticks && up < 1) {
+          g.ticks = tick;
+          fx.tone(700 + tick * 90, 0, 0.05, 'square', 0.04);
+        }
+      }
+      // 先生の手：右上から入ってきて、花丸をなぞり、右上へ帰る
+      let tip;
+      let alpha = 1;
+      if (t < 330) {
+        const k = ease(t / 330);
+        const start = { x: WIDTH + 120, y: -60 };
+        tip = { x: start.x + (g.path[0].x - start.x) * k, y: start.y + (g.path[0].y - start.y) * k };
+      } else if (t < 950) {
+        tip = g.path[Math.max(0, n - 1)];
+      } else {
+        const k = ease((t - 1150) / 450);
+        const end = g.path[g.path.length - 1];
+        tip = { x: end.x + (WIDTH + 160 - end.x) * k, y: end.y + (-80 - end.y) * k };
+        alpha = 1 - Math.max(0, k - 0.6) / 0.4;
+      }
+      if (t < GRADE_MS) drawTeacherHand(tip.x, tip.y, alpha);
+      if (t < GRADE_MS) requestAnimationFrame(drawGrading);
+      else {
+        grading = null;
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      }
+    }
+
+    // ---- 毎フレームの3D更新 ----
+    view.addFrameHook((now) => {
+      if (!active) return;
+      if (dirty) {
+        sctx.clearRect(0, 0, shown3d.width, shown3d.height);
+        sctx.drawImage(tint, 0, 0);
+        sctx.drawImage(doodle, 0, 0);
+        tex.needsUpdate = true;
+        dirty = false;
+      }
+      kasu.forEach((k, i) => {
+        pos.set(k.x - WIDTH / 2, k.rad + Math.max(k.z, -300), k.y - HEIGHT / 2);
+        q.setFromAxisAngle(UP, -k.rot);
+        scl.set(k.len, k.rad, k.rad);
+        m4.compose(pos, q, scl);
+        kasuMesh.setMatrixAt(i, m4);
+      });
+      kasuMesh.count = kasu.length;
+      kasuMesh.instanceMatrix.needsUpdate = true;
+      // スロー演出：時間の進みを遅くし、終わったらなめらかに戻す
+      if (slow) {
+        if (now < slow.until) engine.timing.timeScale = SLOW_SCALE;
+        else {
+          const k = Math.min(1, (now - slow.until) / 350);
+          engine.timing.timeScale = SLOW_SCALE + (1 - SLOW_SCALE) * k;
+          if (k >= 1) slow = null;
+        }
+      }
+    });
+
+    Events.on(engine, 'afterUpdate', () => {
+      if (active) stepKasu();
+    });
+
+    // ---- main.js から呼ぶ窓口 ----
+    function start(erasers, opts = {}) {
+      active = true;
+      turnsEach = opts.turnsEach || 8;
+      owner.fill(-1);
+      cells = [0, 0];
+      shown = [0, 0];
+      gain = [0, 0];
+      acc = [0, 0];
+      kasu = [];
+      shotsDone = 0;
+      slow = null;
+      grading = null;
+      engine.timing.timeScale = 1;
+      timers.forEach(clearTimeout);
+      timers = [];
+      drawDoodles();
+      tctx.clearRect(0, 0, tint.width, tint.height);
+      dirty = true;
+      sheet.visible = true;
+      kasuMesh.visible = true;
+      hud.hidden = false;
+      erasers.forEach((b) => {
+        b.plugin.kasu = 0;
+        b.plugin.scale = 1;
+        b.plugin.air = b.plugin.type.frictionAir;
+      });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      updateHud();
+    }
+
+    function stop() {
+      active = false;
+      sheet.visible = false;
+      kasuMesh.visible = false;
+      kasu = [];
+      hud.hidden = true;
+      slow = null;
+      grading = null;
+      engine.timing.timeScale = 1;
+      timers.forEach(clearTimeout);
+      timers = [];
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // はじいた瞬間：このターンの記録を始める
+    function beginTurn(erasers) {
+      if (!active) return;
+      gain = [0, 0];
+      gainX = [0, 0];
+      gainY = [0, 0];
+      erasers.forEach((b) => {
+        b.plugin.ep = { x: b.position.x, y: b.position.y, a: b.angle };
+      });
+    }
+
+    // 動いている間、物理の1回の更新ごとに呼ぶ：通った跡を消し、カスを出し、カスを拾う
+    function step(erasers) {
+      if (!active) return;
+      erasers.forEach((b) => {
+        const p = b.plugin;
+        const prev = p.ep || { x: b.position.x, y: b.position.y, a: b.angle };
+        p.ep = { x: b.position.x, y: b.position.y, a: b.angle };
+        if (p.fallen || !onDesk(b.position.x, b.position.y)) return;
+        const dx = b.position.x - prev.x;
+        const dy = b.position.y - prev.y;
+        const da = b.angle - prev.a;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.05 && Math.abs(da) < 0.002) return;
+        const n = Math.max(1, Math.ceil(Math.max(d / 2.5, Math.abs(da) / 0.08)));
+        for (let i = 1; i <= n; i++) {
+          const k = i / n;
+          stamp(b, prev.x + dx * k, prev.y + dy * k, prev.a + da * k);
+        }
+        while (acc[p.player] >= KASU_CELLS) {
+          acc[p.player] -= KASU_CELLS;
+          dropFrom(b);
+        }
+      });
+      pickUp(erasers);
+    }
+
+    function startSlow(at, count) {
+      slow = { until: performance.now() + SLOW_MS };
+      engine.timing.timeScale = SLOW_SCALE;
+      fx.shave({ at, count, ms: SLOW_MS });
+    }
+
+    // ぶつかったとき：はじかれた側（手番でない消しゴム）が強く当てられたら、カスが飛び散って縮む
+    function onCollision(pairs, turn, erasers) {
+      if (!active || !turn || turn.zesshou) return;
+      const shooter = erasers[turn.player];
+      const target = erasers[1 - turn.player];
+      for (const pair of pairs) {
+        const a = pair.bodyA.parent;
+        const b = pair.bodyB.parent;
+        if (!((a === shooter && b === target) || (a === target && b === shooter))) continue;
+        if (turn.split || !(target.plugin.kasu > 0)) return;
+        const rel = Vector.sub(shooter.velocity, target.velocity);
+        const nrm = pair.collision.normal;
+        const impact = Math.abs(rel.x * nrm.x + rel.y * nrm.y);
+        if (impact < SPLIT_MIN) return;
+        turn.split = true;
+        const frac = Math.max(0.15, Math.min(0.55, (impact - 4) / 18));
+        const n = Math.max(1, Math.round(target.plugin.kasu * frac));
+        const bigBefore = target.plugin.scale || 1;
+        addKasu(target, -n);
+        const away = Vector.normalise(Vector.sub(target.position, shooter.position));
+        burst(target, n, away, 3 + impact * 0.25);
+        if (n >= SHAVE_SLOW && bigBefore >= 1.12) startSlow(target.position, n);
+        else fx.tone(380, 0, 0.12, 'triangle', 0.1, 200);
+        return;
+      }
+    }
+
+    // 絶消が決まったとき：相手はカスを大量に吐き出す（吸収した分の7割＋本体が削れた分）
+    function onZesshou(attacker, target) {
+      if (!active) return;
+      const n = Math.ceil((target.plugin.kasu || 0) * 0.7);
+      if (n) addKasu(target, -n);
+      const away = Vector.normalise(Vector.sub(target.position, attacker.position));
+      burst(target, n + 10, away, 7);
+    }
+
+    // ターンの終わり：先生の採点を見せてから done を呼ぶ
+    function grade(done) {
+      if (!active) { done(); return; }
+      const gains = [0, 1].map((p) => pct(gain[p]));
+      const sum = gain[0] + gain[1];
+      const finish = () => {
+        kasu.forEach((k) => { k.ready = true; k.block = null; }); // 出たカスは、次のターンから誰でも拾える
+        shotsDone++;
+        shown = [pct(cells[0]), pct(cells[1])];
+        updateHud();
+        done();
+      };
+      if (!sum) {
+        finish();
+        return;
+      }
+      const wx = (gainX[0] + gainX[1]) / sum;
+      const wy = (gainY[0] + gainY[1]) / sum;
+      const s = view.project(wx, wy, 0);
+      const R = 30 + Math.min(22, (gains[0] + gains[1]) * 5);
+      const c = {
+        x: Math.max(R + 40, Math.min(WIDTH - R * 2 - 50, s.x)),
+        y: Math.max(R + 70, Math.min(HEIGHT - R - 70, s.y)),
+      };
+      grading = {
+        t0: performance.now(), c, R, path: hanamaruPath(c, R), gains,
+        stamp: stampText(gains[0] + gains[1]), from: shown.slice(), to: [pct(cells[0]), pct(cells[1])],
+        ticks: 0, thumped: false,
+      };
+      fx.tone(880, 0.33, 0.5, 'triangle', 0.05); // キュッキュッ（ペンの音のかわり）
+      fx.noise(0.35, 0.55, 0.12, 5000, 2);
+      requestAnimationFrame(drawGrading);
+      timers.push(setTimeout(finish, GRADE_MS));
+    }
+
+    return {
+      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud,
+      get active() { return active; },
+      get busy() { return !!slow; },
+      get shotsLeft() { return turnsEach * 2 - shotsDone; },
+      get scores() { return [pct(cells[0]), pct(cells[1])]; },
+      get kasu() { return kasu; },
+      addKasu, // 動作確認用
+    };
+  };
+})();

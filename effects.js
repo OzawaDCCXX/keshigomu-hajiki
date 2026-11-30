@@ -32,7 +32,13 @@
     winText.hidden = true;
     winText.innerHTML = '<span class="win-word">WIN!</span><span class="win-name"></span>';
 
-    stage.append(canvas, zText, winText);
+    // 陣取りモード（#25）：大きい相手を削ったときの文字
+    const shaveText = document.createElement('div');
+    shaveText.className = 'shave';
+    shaveText.hidden = true;
+    shaveText.innerHTML = '<span class="shave-word">けずった！</span><span class="shave-count"></span>';
+
+    stage.append(canvas, zText, winText, shaveText);
 
     // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
@@ -534,6 +540,35 @@
       kick();
     }
 
+    // ---- 消し飛ばし（陣取りモード #25） ----
+    // 大きい相手を削ってカスを吐き出させたとき。時間のスローは jintori.js が受け持ち、ここは寄り・粒・文字・音
+    function shave({ at, count, ms }) {
+      const now = performance.now();
+      const s = view.project(at.x, at.y, 10);
+      rings.push({ x: s.x, y: s.y, t0: now, life: 0.5, size: 200, color: '#ffffff' });
+      rings.push({ x: s.x, y: s.y, t0: now + 120, life: 0.7, size: 300, color: '#f2c94c' });
+      addSparks(s.x, s.y, 36, 420, ['#ffffff', '#ece6da', '#ffd23f'], 1.2);
+      cam.focus = { x: at.x, y: at.y };
+      cam.lift = 30;
+      cam.zoomTo = 0.4;
+      cam.zoomSpeed = 8;
+      shake(7, 0.4);
+      noise(0, 0.5, 0.5, 1800, 0.7);               // ザザッ
+      tone(900, 0, 0.7, 'triangle', 0.14, 160);     // ヒューン（スローの感じ）
+      tone(70, 0, 0.6, 'sine', 0.4, 40);
+      shaveText.querySelector('.shave-count').textContent = `消しカス ×${count}`;
+      shaveText.hidden = false;
+      shaveText.classList.remove('in');
+      void shaveText.offsetWidth;
+      shaveText.classList.add('in');
+      later(ms, () => {
+        cam.zoomTo = 0;
+        cam.zoomSpeed = 3;
+      });
+      later(ms + 500, () => { shaveText.hidden = true; });
+      kick();
+    }
+
     // 演出をすべて止めて元に戻す（もう一度・選び直しのとき）
     function clear() {
       timers.forEach(clearTimeout);
@@ -546,11 +581,12 @@
       cam = { shake: 0, shakeT: 0, focus: null, lift: 0, zoom: 0, zoomTo: 0, zoomSpeed: 4 };
       zText.hidden = true;
       winText.hidden = true;
+      shaveText.hidden = true;
       weakBoost = 0;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
-    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, clear };
+    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, shave, clear, tone, noise };
   };
 })();
