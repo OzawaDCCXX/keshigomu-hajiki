@@ -89,3 +89,116 @@ canvas {
   font-size: .9rem;
   line-height: 1.6;
 }
+
+[hidden] { display: none !important; }
+
+.result-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* ---- 消しゴム選択画面 ---- */
+.select {
+  width: 100%;
+  max-width: 900px;
+  text-align: center;
+}
+.select h2 { margin: 4px 0 12px; font-size: 1.3rem; }
+
+.pickers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.picker {
+  padding: 12px;
+  border-radius: 12px;
+  background: #fff;
+  border-top: 6px solid var(--p1);
+}
+.picker.p2 { border-top-color: var(--p2); }
+.picker h3 { margin: 0 0 10px; font-size: 1.1rem; }
+.picker.p1 h3 { color: var(--p1); }
+.picker.p2 h3 { color: var(--p2); }
+
+.choices { display: grid; gap: 8px; }
+
+.choice {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  grid-template-areas:
+    "pv name"
+    "pv desc"
+    "pv stats";
+  align-items: center;
+  column-gap: 10px;
+  padding: 8px 10px;
+  border: 2px solid #e4dccd;
+  border-radius: 10px;
+  background: #faf7f1;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.choice:hover { border-color: #c9b28f; }
+.picker.p1 .choice[aria-pressed="true"] { border-color: var(--p1); background: #fdeeea; }
+.picker.p2 .choice[aria-pressed="true"] { border-color: var(--p2); background: #eaf1fb; }
+
+.preview-box {
+  grid-area: pv;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+}
+.preview {
+  position: relative;
+  display: block;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .15);
+  overflow: hidden;
+}
+.preview.deco-sleeve::after {
+  content: "";
+  position: absolute;
+  top: 1px; bottom: 1px;
+  left: 62%;
+  width: 34%;
+  background: rgba(255, 255, 255, .85);
+}
+.preview.deco-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, .6) 2px, transparent 2.5px);
+  background-size: 8px 8px;
+}
+.preview.deco-stripes {
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .45) 0 4px, transparent 4px 10px);
+}
+
+.choice-name { grid-area: name; font-weight: bold; }
+.choice-desc { grid-area: desc; font-size: .85rem; }
+.choice-stats {
+  grid-area: stats;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  font-size: .8rem;
+  color: #7a6a58;
+}
+
+.start {
+  margin: 16px 0 0;
+  padding: 12px 36px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: bold;
+  cursor: pointer;
+}
+.start:hover { background: #5a4836; }
