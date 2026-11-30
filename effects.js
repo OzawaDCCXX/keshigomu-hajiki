@@ -11,6 +11,28 @@
 
   const ZESSHOU_FONT = '"Potta One"'; // 筆で書いたような太い和文フォント（Google Fonts）
 
+  // ==== 祓滅の演出の調整つまみ（ミリ秒）。ここの数字を変えるだけで流れの長さ・強さが変わる ====
+  // ブラウザのコンソール（開発者ツール）で keshigomuPurge.FADE_IN = 4000 のように書き換えると、
+  // 次に祓滅を出したときからその場で反映される（再読み込みすると元に戻る）
+  const PURGE = {
+    FAKE: 900,        // 当たった瞬間は普通の「絶消」に見せる長さ（0で見せない）。そのあと異変が起きて時が止まる
+    STOP: 500,        // 時が止まってから、音と光が消えはじめるまで
+    FADE_OUT: 3000,   // 音と光がゆっくり消えていく長さ
+    BLACK: 1200,      // 何もない無音の闇
+    FADE_IN: 3000,    // 鼓動とともに音と光がゆっくり戻ってくる長さ
+    HOLD: 450,        // 戻りきってから大当たりまでの「ため」（一瞬の静止）
+    FLIP: true,       // 大当たりの頭で赤い「絶消」を見せ、1文字ずつ金の「祓滅」へひっくり返す（false で最初から祓滅）
+    // ここから下は大当たり開始からの時刻（FLIP が false のときは、確変が大当たり開始の直後に来るよう全体が前にずれる）
+    ZESSHOU_AT: 120,  // まず赤い「絶消」が叩きつけられる（ふつうの当たりに見せる）
+    PROMOTE1: 900,    // 確変！「絶」→「祓」にひっくり返り、画面が金と虹に変わる
+    PROMOTE2: 1250,   // 「消」→「滅」にひっくり返る
+    PERFECT_AT: 2150, // 「PERFECT!!」が出る
+    JACKPOT: 6200,    // 大当たり（フィーバー）全体の長さ。終わると先生の花丸とハンコへ
+    INTENSITY: 1,     // 花火・金貨・紙吹雪の量（0.5で半分、2で倍）
+    VOLUME: 1,        // 大当たりの音の大きさ
+  };
+  window.keshigomuPurge = PURGE;
+
   window.createKeshigomuEffects = function createKeshigomuEffects(cfg) {
     const { stage, view, WIDTH, HEIGHT } = cfg;
 
@@ -44,22 +66,18 @@
     libText.hidden = true;
     libText.innerHTML = '<span class="lib-word">黒滅</span><span class="lib-sub">BLACK LIBERATION</span>';
 
-    // 祓滅（#39）：時が止まり、光も音も消えた闇と、そのあとに出る文字
+    // 祓滅（#39）：時が止まり、光も音も消えた闇（大当たりの画面は下の「祓滅」のところで作る）
     const voidEl = document.createElement('div');
     voidEl.className = 'purge-void';
     voidEl.hidden = true;
-    const purgeText = document.createElement('div');
-    purgeText.className = 'purge';
-    purgeText.hidden = true;
-    purgeText.innerHTML = '<span class="purge-rays"></span><span class="purge-word">祓滅</span><span class="purge-sub">PURGE</span>';
 
-    stage.append(canvas, zText, winText, shaveText, libText, purgeText);
+    stage.append(canvas, zText, winText, shaveText, libText);
     document.body.append(voidEl);
 
     // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
       document.fonts.load(`100px ${ZESSHOU_FONT}`, '絶消').catch(() => {});
-      document.fonts.load('100px "Dela Gothic One"', '黒滅祓').catch(() => {});
+      document.fonts.load('100px "Dela Gothic One"', '黒滅祓PERFCT!').catch(() => {});
     }
 
     // ---- 状態 ----
@@ -405,6 +423,13 @@
       // 稲妻（ちらつかせる）
       ctx.save();
       bolts = bolts.filter((b) => {
+        if (b.frozen) {
+          // 祓滅：時が止まった稲妻はそのまま残る
+          if (b.frozenA === undefined) b.frozenA = Math.max(0.3, 1 - Math.max(0, (now - b.t0) / 1000) / b.life);
+          drawBolt(b.pts, b.width, b.frozenA);
+          b.branches.forEach((br) => drawBolt(br, b.width * 0.6, b.frozenA));
+          return true;
+        }
         const t = (now - b.t0) / 1000;
         if (t < 0) return true;
         if (t > b.life) return false;
@@ -640,20 +665,19 @@
       kick();
     }
 
-    // ---- 祓滅（#39・#44） ----
-    // 当たった瞬間に時が止まり、音と光がじわじわ消えていく。無音の闇のあと、閃光と轟音とともに
-    // 「祓滅」が叩きつけられる（パチンコの大当たりのような派手さ）。闇のあいだに onDark で机の上を消し去り、
-    // 文字が引いたら onRelease（先生の大褒め → 時が動き出す）
-    const PURGE_STOP = 500;     // 当たってから消えはじめるまで
-    const PURGE_FADE = 2200;    // 音と光がじわじわ消えていく長さ
-    const PURGE_BLACK = 900;    // 何もない闇（無音）
-    const PURGE_SHOW = 2600;    // 「祓滅」ドーン！を見せる長さ
+    // ---- 祓滅（#39・#44・#49） ----
+    // 当たった瞬間に時が止まり、音と光がゆっくり消えていく → 無音の闇（ここで机の上を消し去る）→
+    // 鼓動とともに音と光がゆっくり戻る → 一瞬の静止 → 大当たりの「フィーバー」で「祓滅」と「PERFECT!!」→
+    // 文字が引いたら onRelease（先生の大褒め → 時が動き出す）。長さや強さは冒頭の PURGE で調整する
+    const P = PURGE;
     let voidAnim = null;
     view.addFrameHook((now) => {
       if (!voidAnim) return;
-      const k = Math.min(1, (now - voidAnim.t0) / voidAnim.ms);
+      const k = Math.min(1, Math.max(0, (now - voidAnim.t0) / voidAnim.ms));
       const e = voidAnim.linear ? k : k * k * (3 - 2 * k);
-      view.setVoid(voidAnim.from + (voidAnim.to - voidAnim.from) * e);
+      const v = voidAnim.from + (voidAnim.to - voidAnim.from) * e;
+      view.setVoid(v);
+      if (voidAnim.el) voidEl.style.opacity = String(v);
       if (k >= 1) voidAnim = null;
     });
     function setMaster(v, sec) {
@@ -665,36 +689,331 @@
       if (sec) g.exponentialRampToValueAtTime(Math.max(0.0001, v), a.currentTime + sec);
       else g.setValueAtTime(v, a.currentTime);
     }
+
+    // 音と光が戻るあいだの音：低いうなり・遠い和音・だんだん速くなる鼓動
+    function soundReturn(sec) {
+      tone(55, 0, sec + 0.3, 'sine', 0.22);
+      tone(82.4, 0, sec + 0.3, 'sine', 0.1);
+      [329.6, 392, 493.9].forEach((f, i) => tone(f, sec * 0.25 + i * 0.15, sec * 0.8, 'sine', 0.03));
+      let t = 0.15;
+      let gap = 0.95;
+      while (t < sec - 0.1) {
+        tone(62, t, 0.2, 'sine', 0.55, 38);
+        tone(55, t + 0.16, 0.22, 'sine', 0.4, 34);
+        t += gap;
+        gap = Math.max(0.32, gap * 0.82);
+      }
+    }
+    // 大当たりの音（オリジナル）。まずは赤い「絶消」のドン（ふつうの当たりのふり）
+    function soundFake() {
+      const v = P.VOLUME;
+      const d = P.ZESSHOU_AT / 1000;
+      tone(48, 0, 1.0, 'sine', 0.7 * v, 28);
+      noise(0, 0.4, 0.5 * v, 1500, 0.5);
+      tone(90, d, 0.9, 'sine', 0.5 * v, 30);
+      noise(d, 0.35, 0.5 * v, 2500, 0.6);
+      for (let b = 0; d + 0.3 + b * 0.24 < P.PROMOTE1 / 1000 - 0.1; b++) tone(70, d + 0.3 + b * 0.24, 0.16, 'sine', 0.3 * v, 40);
+    }
+    // 確変！ キュイーンと上がる音・ドン・ドン・ファンファーレ・太鼓・きらきら
+    function soundKakuhen() {
+      const v = P.VOLUME;
+      tone(300, 0, 0.7, 'sawtooth', 0.09 * v, 3600);
+      tone(600, 0, 0.8, 'sine', 0.11 * v, 5200);
+      noise(0, 0.5, 0.6 * v, 3000, 0.5);
+      const boom = (d) => { tone(55, d, 0.8, 'sine', 0.75 * v, 30); noise(d, 0.3, 0.6 * v, 800, 0.6); noise(d, 0.12, 0.35 * v, 5000, 1); };
+      boom(0);
+      boom((P.PROMOTE2 - P.PROMOTE1) / 1000);
+      const s = (P.PROMOTE2 - P.PROMOTE1) / 1000 + 0.25;
+      // ファンファーレ（ド・ミ・ソ・ドの駆け上がり → 長い和音 → レ・ファ#・ラ・レ → いちばん高い和音）
+      const mel = [[523.3, 0], [659.3, 0.09], [784, 0.18], [1046.5, 0.27], [784, 0.5], [1046.5, 0.59]];
+      mel.forEach(([f, d]) => tone(f, s + d, 0.2, 'square', 0.06 * v));
+      [523.3, 659.3, 784, 1046.5].forEach((f) => tone(f, s + 0.72, 0.9, 'triangle', 0.07 * v));
+      [587.3, 740, 880, 1174.7].forEach((f, i) => tone(f, s + 1.25 + i * 0.08, 0.2, 'square', 0.055 * v));
+      const top = s + 1.65;
+      [1046.5, 1318.5, 1568, 2093].forEach((f) => tone(f, top, 1.8, 'triangle', 0.07 * v));
+      [261.6, 130.8].forEach((f) => tone(f, top, 1.8, 'sawtooth', 0.05 * v));
+      noise(top, 1.4, 0.35 * v, 7000, 0.5); // ジャーン
+      // 太鼓：ドン・タン・ドン・タン
+      for (let b = 0; s + b * 0.24 < (P.JACKPOT - P.PROMOTE1) / 1000 - 0.8; b++) {
+        const d = s + b * 0.24;
+        if (b % 2 === 0) tone(80, d, 0.18, 'sine', 0.45 * v, 40);
+        else noise(d, 0.1, 0.28 * v, 2500, 0.9);
+      }
+      for (let i = 0; i < 26; i++) tone(1800 + Math.random() * 3000, s + i * 0.12, 0.15, 'sine', 0.04 * v);
+    }
+
+    // ---- 大当たり（フィーバー）の画面：画面いっぱいの重ね絵と、花火・金貨・紙吹雪のキャンバス ----
+    const fever = document.createElement('div');
+    fever.className = 'fever';
+    fever.hidden = true;
+    fever.innerHTML =
+      '<div class="fever-bg"></div><canvas class="fever-canvas"></canvas>' +
+      '<div class="fever-lights top"></div><div class="fever-lights bottom"></div>' +
+      '<div class="fever-lights left"></div><div class="fever-lights right"></div>' +
+      '<div class="fever-text"><div class="fever-word"><span class="c1">絶</span><span class="c2">消</span></div>' +
+      '<div class="fever-perfect">PERFECT!!</div></div><div class="fever-flash"></div>';
+    document.body.append(fever);
+    const fCanvas = fever.querySelector('.fever-canvas');
+    const fctx = fCanvas.getContext('2d');
+    let fParts = [];
+    let fRun = false;
+    let fLast = 0;
+    let fW = 0;
+    let fH = 0;
+    let fRays = -1; // 後光（回る虹色の光の帯）を出しはじめた時刻。-1 は出さない
+    const GOLD = ['#fff3b0', '#ffd84a', '#ffb31f', '#ffe98a'];
+    const RAINBOW = ['#ff3b6b', '#ff9a3c', '#ffd84a', '#9bff8a', '#6fd3ff', '#c49bff', '#ffffff'];
+    function feverSize() {
+      fW = window.innerWidth;
+      fH = window.innerHeight;
+      fCanvas.width = fW * dpr;
+      fCanvas.height = fH * dpr;
+    }
+    function firework(x, y, n, colors) {
+      const col = colors[Math.floor(Math.random() * colors.length)];
+      const sp = Math.min(fW, fH) * (0.35 + Math.random() * 0.25);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + Math.random() * 0.1;
+        const s = sp * (0.85 + Math.random() * 0.3);
+        fParts.push({ k: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: 1.1 + Math.random() * 0.4, color: Math.random() < 0.8 ? col : '#ffffff', size: 2 + Math.random() * 2 });
+      }
+    }
+    function coins(n) {
+      for (let i = 0; i < n; i++) {
+        const fromLeft = i % 2 === 0;
+        fParts.push({
+          k: 'coin', x: fromLeft ? -10 : fW + 10, y: fH * (0.7 + Math.random() * 0.3),
+          vx: (fromLeft ? 1 : -1) * fW * (0.25 + Math.random() * 0.45), vy: -fH * (0.9 + Math.random() * 0.6),
+          age: 0, life: 3, r: 6 + Math.random() * 6, flip: Math.random() * 6, vf: 8 + Math.random() * 10,
+        });
+      }
+    }
+    function streamers(n) {
+      for (let i = 0; i < n; i++) {
+        fParts.push({
+          k: 'paper', x: Math.random() * fW, y: -20 - Math.random() * fH * 0.3, vx: (Math.random() * 2 - 1) * 60, vy: 80 + Math.random() * 120,
+          age: 0, life: 5, w: 8 + Math.random() * 8, h: 5 + Math.random() * 5, rot: Math.random() * 6, vr: (Math.random() * 2 - 1) * 8,
+          flip: Math.random() * 6, vf: 6 + Math.random() * 8, color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)],
+        });
+      }
+    }
+    function feverStep(now) {
+      const dt = Math.min(0.05, (now - fLast) / 1000);
+      fLast = now;
+      fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fctx.clearRect(0, 0, fW, fH);
+      if (fRays >= 0) {
+        // 後光：中心から虹色の光の帯がぐるぐる回り、色も流れる。外へ行くほど消える
+        const t = (now - fRays) / 1000;
+        const cx = fW / 2;
+        const cy = fH * 0.45;
+        const R = Math.hypot(fW, fH) * 0.6;
+        const N = 18;
+        fctx.save();
+        fctx.globalAlpha = Math.min(1, t / 0.3);
+        for (let i = 0; i < N; i++) {
+          const a0 = t * 1.6 + (i / N) * Math.PI * 2;
+          fctx.fillStyle = `hsla(${(i * 47 + t * 300) % 360}, 100%, 62%, 0.75)`;
+          fctx.beginPath();
+          fctx.moveTo(cx, cy);
+          fctx.arc(cx, cy, R, a0, a0 + (Math.PI * 2) / N * 0.5);
+          fctx.closePath();
+          fctx.fill();
+        }
+        fctx.globalCompositeOperation = 'destination-in';
+        const g = fctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(0.35, 'rgba(0,0,0,0.6)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        fctx.fillStyle = g;
+        fctx.fillRect(0, 0, fW, fH);
+        fctx.restore();
+      }
+      fParts = fParts.filter((p) => {
+        p.age += dt;
+        if (p.age > p.life) return false;
+        const fade = Math.min(1, (p.life - p.age) / 0.5);
+        fctx.save();
+        if (p.k === 'spark') {
+          p.vx *= Math.pow(0.25, dt);
+          p.vy *= Math.pow(0.25, dt);
+          p.vy += 140 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          fctx.globalAlpha = fade * (Math.random() < 0.15 ? 0.4 : 1);
+          fctx.fillStyle = p.color;
+          fctx.shadowColor = p.color;
+          fctx.shadowBlur = 10;
+          fctx.beginPath();
+          fctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          fctx.fill();
+        } else if (p.k === 'coin') {
+          p.vy += fH * 1.6 * dt;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.flip += p.vf * dt;
+          fctx.globalAlpha = fade;
+          fctx.translate(p.x, p.y);
+          fctx.scale(Math.abs(Math.cos(p.flip)) * 0.9 + 0.1, 1);
+          const g = fctx.createRadialGradient(-p.r * 0.3, -p.r * 0.3, 1, 0, 0, p.r);
+          g.addColorStop(0, '#fffbe0');
+          g.addColorStop(0.5, '#ffd84a');
+          g.addColorStop(1, '#c98a00');
+          fctx.fillStyle = g;
+          fctx.shadowColor = '#ffd84a';
+          fctx.shadowBlur = 12;
+          fctx.beginPath();
+          fctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          fctx.fill();
+        } else {
+          p.vy = Math.min(p.vy + 200 * dt, 170);
+          p.x += (p.vx + Math.sin(p.age * 4 + p.flip) * 40) * dt;
+          p.y += p.vy * dt;
+          p.rot += p.vr * dt;
+          p.flip += p.vf * dt;
+          fctx.globalAlpha = fade;
+          fctx.translate(p.x, p.y);
+          fctx.rotate(p.rot);
+          fctx.scale(1, Math.cos(p.flip));
+          fctx.fillStyle = p.color;
+          fctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        }
+        fctx.restore();
+        return p.y < fH + 60;
+      });
+      if (fRun) requestAnimationFrame(feverStep);
+      else fctx.clearRect(0, 0, fW, fH);
+    }
+    // 文字が叩きつけられるたびに、画面ごとドンと揺らす
+    function thump() {
+      fever.classList.remove('thump');
+      void fever.offsetWidth;
+      fever.classList.add('thump');
+    }
+    function jackpot(done) {
+      const n = P.INTENSITY;
+      const shift = P.FLIP ? 0 : 100 - P.PROMOTE1; // FLIP なしなら、確変（PROMOTE1）が開始0.1秒後に来る
+      const at = (ms) => Math.max(0, ms + shift);
+      feverSize();
+      fParts = [];
+      fRays = -1;
+      fever.className = 'fever';
+      fever.hidden = false;
+      void fever.offsetWidth;
+      fever.classList.add('go');
+      fRun = true;
+      fLast = performance.now();
+      requestAnimationFrame(feverStep);
+      const c1 = fever.querySelector('.c1');
+      const c2 = fever.querySelector('.c2');
+      [c1, c2].forEach((el) => el.classList.remove('gold', 'flip'));
+      c1.textContent = '絶';
+      c2.textContent = '消';
+      if (P.FLIP) {
+        soundFake();
+        shake(18, 0.8);
+        later(P.ZESSHOU_AT, () => { fever.classList.add('show'); thump(); });
+      }
+      // 確変：1文字ずつひっくり返って「祓滅」に。裏返った瞬間に字を差しかえる
+      const promote = (el, ch) => {
+        el.classList.remove('flip');
+        void el.offsetWidth;
+        el.classList.add('flip');
+        later(140, () => { el.textContent = ch; el.classList.add('gold'); });
+        later(320, () => el.classList.remove('flip'));
+        thump();
+      };
+      later(at(P.PROMOTE1), () => {
+        fever.classList.add('kakuhen');
+        fRays = performance.now();
+        promote(c1, '祓');
+        soundKakuhen();
+        shake(26, 1);
+        coins(Math.round(40 * n));
+        firework(fW * 0.5, fH * 0.45, Math.round(90 * n), GOLD);
+      });
+      later(at(P.PROMOTE2), () => { promote(c2, '滅'); shake(30, 0.8); coins(Math.round(30 * n)); });
+      later(at(P.PERFECT_AT), () => { fever.classList.add('show3'); thump(); streamers(Math.round(140 * n)); firework(fW * 0.5, fH * 0.7, Math.round(110 * n), RAINBOW); });
+      // 花火を次々に打ち上げる
+      const every = Math.max(120, 420 / n);
+      for (let t = at(P.PROMOTE2 + 200); t < at(P.JACKPOT - 500); t += every) {
+        later(t, () => firework(fW * (0.1 + Math.random() * 0.8), fH * (0.1 + Math.random() * 0.5), Math.round(50 * n), RAINBOW));
+      }
+      for (let t = at(P.PROMOTE1 + 700); t < at(P.JACKPOT - 800); t += 700) later(t, () => coins(Math.round(16 * n)));
+      later(at(P.JACKPOT), () => {
+        fever.classList.add('out');
+        later(600, () => {
+          fRun = false;
+          fever.hidden = true;
+          fever.className = 'fever';
+        });
+        done();
+      });
+    }
+
     function purge({ at, onDark, onRelease }) {
       const now = performance.now();
       const s = view.project(at.x, at.y, 10);
-      // 1) 当たった瞬間：白い閃光と高い「キン」。色が抜けて、すべてが止まる
-      flashT = now;
-      rings.push({ x: s.x, y: s.y, t0: now, life: 0.5, size: 160, color: '#ffffff' });
-      addSparks(s.x, s.y, 30, 260, ['#ffffff', '#d8d8d8'], 0.9);
+      const T_STOP = P.FAKE;
+      const T_FADE = T_STOP + P.STOP;
+      const T_DARK = T_FADE + P.FADE_OUT;
+      const T_RETURN = T_DARK + P.BLACK;
+      const T_HOLD = T_RETURN + P.FADE_IN;
+      const T_JACKPOT = T_HOLD + P.HOLD;
       cam.focus = { x: at.x, y: at.y };
       cam.lift = 0;
-      cam.zoomTo = 0.4;
-      cam.zoomSpeed = 14;
-      tone(2637, 0, 3.0, 'sine', 0.16);
-      tone(3951, 0, 2.2, 'sine', 0.05);
-      tone(196, 0, 3.0, 'sine', 0.12, 150); // 低い響きが残って、だんだん消えていく
-      noise(0, 0.12, 0.4, 5000, 1.5);
-      stage.classList.add('timestop');
-      kick();
-      later(PURGE_STOP, () => {
-        // 2) 音と光がじわじわ消えていく
-        setMaster(0.0001, PURGE_FADE / 1000);
+      if (P.FAKE > 0) {
+        // 0) はじめは、いつもの「絶消」とまったく同じに見せる
+        flashT = now;
+        dark = { t0: now, until: now + 60000, fadeOut: 300 };
+        addBolts(s.x, s.y, 7, now + 60, 140, 420, 2);
+        addSparks(s.x, s.y, 40, 380, ['#ff2a2a', '#ffffff', '#ffb0b0'], 0.8);
+        rings.push({ x: s.x, y: s.y, t0: now, life: 0.35, size: 90, color: '#ff2030' });
+        cam.zoomTo = 0.35;
+        cam.zoomSpeed = 10;
+        shake(10, 0.35);
+        soundZesshouHit();
+        zText.hidden = false;
+        zText.classList.remove('out', 'in', 'frozen');
+        void zText.offsetWidth;
+        zText.classList.add('in');
+        kick();
+      }
+      later(T_STOP, () => {
+        // 1) 異変：白い閃光と高い「キン」。色が抜けて、すべてが（絶消の文字も稲妻も）止まる
+        const t = performance.now();
+        flashT = t;
+        rings.push({ x: s.x, y: s.y, t0: t, life: 0.5, size: 160, color: '#ffffff' });
+        addSparks(s.x, s.y, 30, 260, ['#ffffff', '#d8d8d8'], 0.9);
+        cam.zoomTo = 0.4;
+        cam.zoomSpeed = 14;
+        if (P.FAKE > 0) {
+          zText.classList.add('frozen');
+          bolts.forEach((bo) => { bo.frozen = true; });
+        }
+        const ring = (P.STOP + P.FADE_OUT) / 1000;
+        tone(2637, 0, ring, 'sine', 0.16);
+        tone(3951, 0, ring * 0.7, 'sine', 0.05);
+        tone(196, 0, ring, 'sine', 0.12, 150); // 低い響きが残って、だんだん消えていく
+        noise(0, 0.12, 0.4, 5000, 1.5);
+        stage.classList.add('timestop');
+        kick();
+      });
+      later(T_FADE, () => {
+        // 2) 音と光がゆっくり消えていく
+        setMaster(0.0001, P.FADE_OUT / 1000);
         voidEl.hidden = false;
-        voidEl.className = 'purge-void fading';
-        voidAnim = { t0: performance.now(), ms: PURGE_FADE, from: 0, to: 1, linear: true };
+        voidEl.style.opacity = '0';
+        voidAnim = { t0: performance.now(), ms: P.FADE_OUT, from: 0, to: 1, linear: true, el: true };
+        document.body.style.setProperty('--purge-body-ms', `${P.FADE_OUT}ms`);
         document.body.classList.add('purge-world');
       });
-      later(PURGE_STOP + PURGE_FADE, () => {
-        // 3) 何もない闇。そのあいだに机の上を消し去る
-        voidEl.className = 'purge-void';
+      later(T_DARK, () => {
+        // 3) 何もない闇（無音）。そのあいだに机の上を消し去る
         stage.classList.remove('timestop');
         stage.classList.add('purging');
+        zText.hidden = true;
+        zText.classList.remove('in', 'frozen');
         particles = [];
         bolts = [];
         rings = [];
@@ -703,79 +1022,38 @@
         cam.zoom = 0;
         cam.zoomTo = 0;
         voidAnim = null;
+        voidEl.style.opacity = '1';
         view.setVoid(1);
         onDark();
       });
-      later(PURGE_STOP + PURGE_FADE + PURGE_BLACK - 260, () => {
-        // ため：無音の中から、吸いこむような上がり音
-        setMaster(1);
-        tone(90, 0, 0.28, 'sawtooth', 0.14, 1600);
-        noise(0, 0.26, 0.2, 3000, 0.6);
-      });
-      later(PURGE_STOP + PURGE_FADE + PURGE_BLACK, () => {
-        // 4) ドーン！ 閃光・轟音とともに「祓滅」が叩きつけられ、音と光が一気に戻る
-        const t = performance.now();
-        const c = view.project(WIDTH / 2, HEIGHT / 2, 0);
-        voidEl.hidden = true;
-        document.body.classList.add('purge-return');
+      later(T_RETURN, () => {
+        // 4) 鼓動とともに、音と光がゆっくり戻ってくる（まだ色は戻らない）
+        stage.classList.add('purge-mono');
+        setMaster(1, P.FADE_IN / 1000);
+        soundReturn(P.FADE_IN / 1000);
+        voidAnim = { t0: performance.now(), ms: P.FADE_IN, from: 1, to: 0, el: true };
+        document.body.style.setProperty('--purge-body-ms', `${P.FADE_IN}ms`);
         document.body.classList.remove('purge-world');
-        later(1500, () => document.body.classList.remove('purge-return'));
-        stage.classList.add('purge-mono', 'purge-strobe'); // ドーンの瞬間は白黒で
-        later(700, () => stage.classList.remove('purge-strobe'));
-        voidAnim = { t0: t + 250, ms: 900, from: 1, to: 0 };
-        flashT = t;
-        later(140, () => { flashT = performance.now(); });
-        later(300, () => { flashT = performance.now(); });
-        purgeText.hidden = false;
-        purgeText.classList.remove('in', 'out');
-        void purgeText.offsetWidth;
-        purgeText.classList.add('in');
-        const COLS = ['#ffffff', '#d8d8d8', '#9a9a9a', '#ffffff', '#5a5a5a', '#ffffff', '#c0c0c0'];
-        COLS.forEach((col, i) => {
-          rings.push({ x: c.x, y: c.y, t0: t + i * 60, life: 0.7 + i * 0.08, size: 220 + i * 110, color: col });
-        });
-        addSparks(c.x, c.y, 220, 1000, COLS, 1.5);
-        addConfetti(c.x, c.y, 0, -560, 560, 140);
-        addConfetti(30, HEIGHT - 20, 440, -600, 170, 70);
-        addConfetti(WIDTH - 30, HEIGHT - 20, -440, -600, 170, 70);
-        later(450, () => {
-          addConfetti(WIDTH / 2, -20, 0, 200, 420, 90);
-          addSparks(c.x, c.y, 90, 700, COLS, 1.2);
-          rings.push({ x: c.x, y: c.y, t0: performance.now(), life: 0.8, size: 700, color: '#ffd84a' });
-        });
-        shake(24, 0.9);
-        // 「ドン！」「ドドン！」と、大当たりのファンファーレ
-        const boom = (d) => { tone(55, d, 0.9, 'sine', 0.7, 32); noise(d, 0.35, 0.7, 900, 0.6); noise(d, 0.15, 0.4, 4000, 1); };
-        boom(0);
-        boom(0.32);
-        boom(0.46);
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.6 + i * 0.1, 0.3, 'square', 0.07));
-        [1046.5, 1318.5, 1568.0, 2093.0].forEach((f) => tone(f, 1.05, 1.2, 'triangle', 0.08));
-        tone(130.8, 1.05, 1.4, 'sawtooth', 0.08);
-        noise(1.05, 1.2, 0.3, 6000, 0.5);
-        for (let i = 0; i < 14; i++) tone(1800 + Math.random() * 2600, 0.6 + i * 0.07, 0.18, 'sine', 0.05);
+      });
+      later(T_HOLD, () => {
+        // 5) 一瞬すべてが止まる（ため）。最後に吸いこむような上がり音
+        voidEl.hidden = true;
+        voidEl.style.opacity = '';
+        voidAnim = null;
+        view.setVoid(0);
+        const h = P.HOLD / 1000;
+        tone(90, Math.max(0, h - 0.3), 0.3, 'sawtooth', 0.14, 1800);
+        noise(Math.max(0, h - 0.28), 0.26, 0.22, 3000, 0.6);
+      });
+      later(T_JACKPOT, () => {
+        // 6) 大当たり！ 色が一気に戻り、画面いっぱいのフィーバー
+        document.body.style.removeProperty('--purge-body-ms');
+        stage.classList.remove('purging', 'purge-mono');
+        stage.classList.add('purge-color');
+        later(1000, () => stage.classList.remove('purge-color'));
+        flashT = performance.now();
         kick();
-        later(PURGE_SHOW, () => {
-          // 5) 色が戻る：パッと色づき、色とりどりの紙吹雪。少し置いて先生の大褒めへ
-          const t2 = performance.now();
-          purgeText.classList.add('out');
-          later(600, () => { purgeText.hidden = true; });
-          stage.classList.remove('purging', 'purge-mono');
-          stage.classList.add('purge-color');
-          later(1000, () => stage.classList.remove('purge-color'));
-          flashT = t2;
-          const COLORS = ['#ff3b6b', '#ffd84a', '#6fd3ff', '#9bff8a', '#c49bff', '#ff9a3c'];
-          COLORS.forEach((col, i) => {
-            rings.push({ x: c.x, y: c.y, t0: t2 + i * 50, life: 0.7, size: 300 + i * 120, color: col });
-          });
-          addSparks(c.x, c.y, 120, 800, COLORS, 1.2);
-          addConfetti(30, HEIGHT - 20, 440, -600, 170, 60);
-          addConfetti(WIDTH - 30, HEIGHT - 20, -440, -600, 170, 60);
-          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, i * 0.05, 1.3, 'triangle', 0.08));
-          noise(0, 0.6, 0.25, 7000, 0.6);
-          kick();
-          later(550, onRelease);
-        });
+        jackpot(() => later(300, onRelease));
       });
     }
 
@@ -790,14 +1068,20 @@
       flashT = -1;
       cam = { shake: 0, shakeT: 0, focus: null, lift: 0, zoom: 0, zoomTo: 0, zoomSpeed: 4 };
       zText.hidden = true;
+      zText.classList.remove('in', 'out', 'frozen');
       winText.hidden = true;
       shaveText.hidden = true;
       libText.hidden = true;
-      purgeText.hidden = true;
       voidEl.hidden = true;
-      stage.classList.remove('timestop', 'purging', 'purge-strobe', 'purge-mono', 'purge-color');
+      voidEl.style.opacity = '';
+      fRun = false;
+      fParts = [];
+      fever.hidden = true;
+      fever.className = 'fever';
+      stage.classList.remove('timestop', 'purging', 'purge-mono', 'purge-color');
       if (master) setMaster(1);
-      document.body.classList.remove('purge-world', 'purge-return');
+      document.body.classList.remove('purge-world');
+      document.body.style.removeProperty('--purge-body-ms');
       voidAnim = null;
       view.setVoid(0);
       if (audio && audio.state === 'suspended') audio.resume();

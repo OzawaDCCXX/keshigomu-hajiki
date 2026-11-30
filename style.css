@@ -730,16 +730,16 @@ canvas {
 
 /* ---- 祓滅（#39） ---- */
 /* 時が止まる：色が抜けて凍りつく */
-.stage.timestop #view3d, .stage.timestop .fx-canvas, .stage.timestop .jin-canvas { filter: grayscale(1) contrast(1.25) brightness(1.05); }
+.stage.timestop #view3d, .stage.timestop .fx-canvas, .stage.timestop .jin-canvas, .stage.timestop .zesshou { filter: grayscale(1) contrast(1.25) brightness(1.05); }
 /* 闇が明けたあとしばらくは、得点表示やボタンもない「机と消しゴムだけ」の世界 */
 .stage.purging .jin-hud, .stage.purging .rules-btn, .stage.purging .liberate-btn { visibility: hidden; }
-/* 闇が明けても、まわりの世界は暗いまま。時が動き出すと少しずつ戻る */
-body { transition: background-color 1.8s ease, color 1.8s ease; }
+/* 光が消えるときも戻るときも、まわりの世界は演出の長さ（--purge-body-ms）でゆっくり変わる */
+body { transition: background-color var(--purge-body-ms, 1.8s) ease, color var(--purge-body-ms, 1.8s) ease; }
 body.purge-world { background-color: #000; color: #2a2a2a; }
-body.purge-return { transition-duration: .5s; }
-body.purge-return .turn, body.purge-return .cpu-talk { transition-duration: .5s; }
-body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; transition: opacity 1.8s; }
-/* 光も音も消えた闇（画面全体） */
+.turn { transition: background .2s, opacity var(--purge-body-ms, .5s); }
+.cpu-talk { transition: opacity var(--purge-body-ms, .5s); }
+body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
+/* 光も音も消えた闇（画面全体）。濃さは effects.js が少しずつ変える */
 .purge-void {
   position: fixed;
   inset: 0;
@@ -747,83 +747,165 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; transition: o
   background: #000;
   pointer-events: none;
 }
-.purge-void.fading { animation: purge-fade 2.2s cubic-bezier(.4, 0, .9, .6) both; }
-@keyframes purge-fade { from { opacity: 0; } to { opacity: 1; } }
-/* 「祓滅」ドーン！（パチンコの大当たりのように叩きつける） */
-.purge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  aspect-ratio: 900 / 560; /* 3Dの絵の上だけに出す（スマホで得点表示の分ずれないように） */
-  z-index: 6;
+/* 絶消に見せかけて時が止まる：文字も稲妻もその場で凍りつく */
+.zesshou.frozen * { animation-play-state: paused !important; }
+/* 音と光が戻るあいだは白黒のまま */
+.stage.purge-mono #view3d, .stage.purge-mono .fx-canvas { filter: grayscale(1) contrast(1.2); }
+
+/* ---- 祓滅の大当たり（フィーバー）：画面いっぱいの光・回る後光・まわりの電飾・「祓滅」「PERFECT!!」 ---- */
+.fever {
+  position: fixed;
+  inset: 0;
+  z-index: 101;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fever > * { position: absolute; }
+.fever-bg {
+  inset: 0;
+  /* 確変の前は、いつもの絶消のような赤黒い画面 */
+  background: radial-gradient(circle at 50% 45%, rgba(150, 0, 14, .6) 0%, rgba(30, 0, 4, .9) 55%, rgba(8, 0, 1, .96) 100%);
+  opacity: 0;
+}
+.fever-canvas { inset: 0; width: 100%; height: 100%; max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+/* まわりの電飾：色の玉がぐるぐる流れる */
+.fever-lights {
+  --dot: 22px;
+  background-image: radial-gradient(circle, #fff 0 18%, #ffd84a 26%, rgba(255, 120, 40, .9) 36%, transparent 46%);
+  background-size: var(--dot) var(--dot);
+  filter: drop-shadow(0 0 6px #ffd84a);
+  opacity: 0;
+}
+.fever-lights.top, .fever-lights.bottom { left: 0; right: 0; height: var(--dot); }
+.fever-lights.left, .fever-lights.right { top: 0; bottom: 0; width: var(--dot); }
+.fever-lights.top { top: 0; }
+.fever-lights.bottom { bottom: 0; }
+.fever-lights.left { left: 0; }
+.fever-lights.right { right: 0; }
+.fever-text {
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  pointer-events: none;
-  overflow: hidden;
-  border-radius: 12px;
+  gap: min(2vh, 14px);
+  padding-bottom: 6vh;
 }
-.purge-rays {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 260%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-  background: repeating-conic-gradient(from 0deg, rgba(255, 220, 70, .85) 0 7deg, rgba(255, 255, 255, 0) 7deg 15deg, rgba(255, 70, 120, .7) 15deg 21deg, rgba(255, 255, 255, 0) 21deg 30deg);
-  mask-image: radial-gradient(circle, #000 6%, rgba(0, 0, 0, .7) 22%, transparent 48%);
-  -webkit-mask-image: radial-gradient(circle, #000 6%, rgba(0, 0, 0, .7) 22%, transparent 48%);
-}
-.purge-word {
+.fever-word {
   position: relative;
+  display: flex;
   font-family: "Dela Gothic One", system-ui, sans-serif;
-  font-size: clamp(3.6rem, 18vw, 10rem);
-  line-height: 1;
-  letter-spacing: .06em;
-  background: linear-gradient(180deg, #fffbe0 0%, #ffe14a 38%, #ff9a1f 62%, #ff3b3b 100%);
+  font-size: min(36vw, 36vh, 15rem);
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.fever-word span {
+  display: inline-block;
+  opacity: 0;
+  font-family: "Potta One", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  color: #e8001c;
+  -webkit-text-stroke: max(2px, .02em) #000;
+  text-shadow: .05em .05em 0 #000, 0 0 18px rgba(255, 0, 30, .9), 0 0 46px rgba(255, 0, 30, .6);
+}
+/* 確変後の金の文字 */
+.fever-word span.gold {
+  font-family: "Dela Gothic One", system-ui, sans-serif;
+  text-shadow: none;
+  background: linear-gradient(115deg, #b06a00 0%, #ffd84a 22%, #fffbe0 30%, #ffd84a 38%, #ff9a1f 60%, #fff3b0 72%, #ffb31f 85%, #b06a00 100%);
+  background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  -webkit-text-stroke: 3px #2a0a00;
-  filter: drop-shadow(0 0 12px rgba(255, 220, 80, .95)) drop-shadow(0 0 34px rgba(255, 60, 100, .8)) drop-shadow(0 6px 0 #000);
+  -webkit-text-stroke: max(2px, .025em) #3a0800;
 }
-.purge-sub {
+.fever-perfect {
   position: relative;
-  margin-top: 4px;
-  font-weight: 900;
-  font-size: clamp(.9rem, 3.4vw, 1.6rem);
-  letter-spacing: .7em;
-  margin-left: .7em;
-  color: #fff;
-  text-shadow: 0 0 10px #ff3b6b, 0 0 20px #ffd84a, 0 2px 0 #000;
+  font-family: "Dela Gothic One", system-ui, sans-serif;
+  font-size: min(9.4vw, 12vh, 6.5rem);
+  line-height: 1;
+  white-space: nowrap;
+  letter-spacing: .04em;
+  opacity: 0;
+  background: linear-gradient(90deg, #ff3b6b, #ff9a3c, #ffd84a, #9bff8a, #6fd3ff, #c49bff, #ff3b6b);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: max(2px, .03em) #fff;
 }
-.purge.in .purge-rays { animation: purge-rays-in .35s ease-out both, purge-spin 4s linear infinite; }
-.purge.in .purge-word { animation: purge-slam .55s cubic-bezier(.2, 1.8, .4, 1) both, purge-pulse .5s .6s ease-in-out infinite alternate; }
-.purge.in .purge-sub { animation: purge-sub-in .4s .35s ease-out both; }
-.purge.out { animation: purge-out .6s ease-in forwards; }
-@keyframes purge-slam {
-  0% { opacity: 0; transform: scale(4) rotate(-8deg); }
-  55% { opacity: 1; transform: scale(.86) rotate(2deg); }
-  75% { transform: scale(1.08) rotate(-1deg); }
-  100% { transform: scale(1) rotate(0); }
+.fever-flash { inset: 0; background: #fff; opacity: 0; }
+
+.fever.go .fever-bg { animation: fever-bg-in .3s ease-out both; }
+.fever.go .fever-flash { animation: fever-flash .5s ease-out both; }
+/* 確変前：赤い電飾がゆっくり流れるだけ。後光はまだ出ない */
+.fever.go .fever-lights { opacity: .8; filter: hue-rotate(-40deg) saturate(1.6) drop-shadow(0 0 6px #ff2030); animation: fever-chase .7s steps(2) infinite; }
+.fever.go .fever-lights.left, .fever.go .fever-lights.right { animation-name: fever-chase-v; }
+.fever.show .fever-word span { animation: fever-slam .5s cubic-bezier(.2, 1.7, .4, 1) both; }
+/* 確変！ 画面が金と虹に変わる */
+.fever.kakuhen .fever-bg { background: radial-gradient(circle at 50% 45%, rgba(255, 230, 120, .55) 0%, rgba(255, 60, 140, .35) 35%, rgba(40, 0, 60, .78) 75%); animation: fever-strobe .9s steps(1) both; opacity: 1; }
+.fever.kakuhen .fever-lights { opacity: 1; filter: drop-shadow(0 0 6px #ffd84a); animation: fever-chase .35s steps(2) infinite, fever-hue .8s steps(6) infinite; }
+.fever.kakuhen .fever-lights.left, .fever.kakuhen .fever-lights.right { animation-name: fever-chase-v, fever-hue; }
+.fever.kakuhen .fever-flash { animation: fever-flash2 .9s ease-out both; }
+.fever-word span.flip { animation: fever-flip .3s ease-in-out both !important; }
+.fever-word span.gold { opacity: 1; filter: drop-shadow(0 0 14px rgba(255, 220, 80, .95)) drop-shadow(0 0 40px rgba(255, 60, 120, .85)) drop-shadow(0 8px 0 #000); }
+.fever-word span.gold:not(.flip) { animation: fever-shine 1.4s linear infinite !important; }
+.fever.show3 .fever-word { animation: fever-pulse .42s ease-in-out infinite alternate; }
+.fever.show3 .fever-perfect {
+  animation: fever-perfect .6s cubic-bezier(.2, 1.8, .4, 1) both, fever-rainbow .8s linear infinite, fever-bob .42s .6s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 10px #fff) drop-shadow(0 0 26px #ff3b6b) drop-shadow(0 5px 0 #000);
 }
-@keyframes purge-pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
-@keyframes purge-rays-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes purge-spin { from { rotate: 0deg; } to { rotate: 360deg; } }
-@keyframes purge-sub-in { from { opacity: 0; letter-spacing: 1.6em; } to { opacity: 1; } }
-@keyframes purge-out { to { opacity: 0; transform: scale(1.3); filter: blur(8px); } }
-/* ドーンの瞬間は白黒。点滅も白黒のまま */
-.stage.purge-mono #view3d, .stage.purge-mono .fx-canvas, .stage.purge-mono .purge { filter: grayscale(1) contrast(1.35); }
-.stage.purge-mono.purge-strobe #view3d { animation: purge-strobe .7s steps(1) both; }
-@keyframes purge-strobe {
-  0% { filter: grayscale(1) brightness(3); }
-  14% { filter: grayscale(1) brightness(.35) contrast(2); }
-  28% { filter: grayscale(1) brightness(2.6); }
-  42% { filter: grayscale(1) brightness(.5) contrast(1.8); }
-  56% { filter: grayscale(1) brightness(1.9); }
-  70%, 100% { filter: grayscale(1) contrast(1.35); }
+.fever.thump .fever-text { animation: fever-thump .35s linear; }
+.fever.out { animation: fever-out .6s ease-in forwards; }
+
+@keyframes fever-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fever-bg-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fever-strobe {
+  0% { background-color: #fff; }
+  12% { background-color: #ff3b6b; }
+  24% { background-color: #ffd84a; }
+  36% { background-color: #6fd3ff; }
+  48% { background-color: #c49bff; }
+  60% { background-color: #9bff8a; }
+  72%, 100% { background-color: transparent; }
+}
+@keyframes fever-hue { to { filter: hue-rotate(360deg); } }
+@keyframes fever-chase { to { background-position: var(--dot) 0; } }
+@keyframes fever-chase-v { to { background-position: 0 var(--dot); } }
+@keyframes fever-flash { 0% { opacity: .8; } 100% { opacity: 0; } }
+@keyframes fever-flash2 { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fever-flip {
+  0% { opacity: 1; transform: perspective(600px) rotateY(0) scale(1); }
+  46% { opacity: 1; transform: perspective(600px) rotateY(90deg) scale(1.3); }
+  54% { opacity: 1; transform: perspective(600px) rotateY(-90deg) scale(1.3); }
+  100% { opacity: 1; transform: perspective(600px) rotateY(0) scale(1); }
+}
+@keyframes fever-slam {
+  0% { opacity: 0; transform: scale(5) rotate(-12deg); }
+  50% { opacity: 1; transform: scale(.8) rotate(3deg); }
+  72% { transform: scale(1.12) rotate(-1deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+@keyframes fever-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@keyframes fever-pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+@keyframes fever-perfect {
+  0% { opacity: 0; transform: translateY(40%) scale(0) rotate(10deg); }
+  60% { opacity: 1; transform: scale(1.25) rotate(-3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+@keyframes fever-rainbow { to { background-position: 200% 0; } }
+@keyframes fever-bob { from { translate: 0 0; } to { translate: 0 -6%; } }
+@keyframes fever-thump {
+  0% { transform: translate(0, 0); }
+  15% { transform: translate(-2.5%, 2%); }
+  30% { transform: translate(2%, -2%); }
+  45% { transform: translate(-1.5%, 1%); }
+  60% { transform: translate(1%, -1%); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes fever-out { to { opacity: 0; transform: scale(1.15); filter: blur(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  .fever.kakuhen .fever-lights { animation-duration: 30s, 30s; }
+  .fever.go .fever-bg { animation: fever-bg-in .3s ease-out both; }
 }
 /* 色が戻る瞬間：一気に色づく */
 .stage.purge-color #view3d, .stage.purge-color .fx-canvas { animation: purge-color 1s ease-out both; }
