@@ -1384,6 +1384,85 @@
   Runner.run(runner, engine);
 
   // 動作確認用（開発者ツールから状態を見られるようにする）
+  // ---- 開発用の確認機能 ----
+  // 試合中（自分の番）に、技を必ず出せる。ふつうの画面からは見えない
+  const DEV = { on: false, keys: '', taps: [] };
+  const devPanel = document.createElement('div');
+  devPanel.className = 'dev-panel';
+  devPanel.hidden = true;
+  devPanel.innerHTML = '<button type="button" data-k="z">絶</button><button type="button" data-k="k">黒</button>'
+    + '<button type="button" data-k="f">祓</button><button type="button" data-k="x">×</button>';
+  const devStage = document.getElementById('stage');
+  devStage.append(devPanel);
+  function devToggle() {
+    DEV.on = !DEV.on;
+    devPanel.hidden = !DEV.on;
+  }
+  function devReady() {
+    return phase === 'aim' && !isAutoTurn() && !drag && !shot && !flick;
+  }
+  // 相手を机のまん中に置き、その弱点の正面から全力ではじく（必ず絶消になる）
+  function devZesshou() {
+    if (!devReady()) return;
+    const a = erasers[current];
+    const t = erasers[1 - current];
+    if (a.plugin.fallen || t.plugin.fallen) return;
+    Body.setPosition(t, { x: DESK.x, y: DESK.y });
+    Body.setVelocity(t, { x: 0, y: 0 });
+    const w = Vector.rotate({ x: t.plugin.weak.x, y: t.plugin.weak.y }, t.angle);
+    const n = Vector.magnitude(w) > 0.1 ? Vector.normalise(w) : { x: -1, y: 0 };
+    const p = Vector.add(Vector.add(t.position, w), Vector.mult(n, 95));
+    Body.setPosition(a, p);
+    Body.setAngle(a, Math.atan2(n.y, n.x));
+    Body.setVelocity(a, { x: 0, y: 0 });
+    window.keshigomu.debugShoot(-n.x, -n.y, 1, 0);
+  }
+  function devCommand(k) {
+    if (k === 'x') { devToggle(); return; }
+    if (!devReady()) return;
+    if (k === 'z') devZesshou();
+    if (k === 'k') {
+      jin.setBlack(current, 1);
+      libBtn.click();
+    }
+    if (k === 'f') {
+      jin.setBlack(1 - current, 1);
+      devZesshou();
+    }
+  }
+  devPanel.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) devCommand(b.dataset.k);
+  });
+  // パソコン：試合中に「xyzzy」と打つと出し入れ。出ているあいだは 1 絶消・2 黒滅・3 祓滅
+  window.addEventListener('keydown', (e) => {
+    if (devStage.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (DEV.on && ['1', '2', '3'].includes(e.key)) {
+      devCommand({ 1: 'z', 2: 'k', 3: 'f' }[e.key]);
+      return;
+    }
+    if (e.key.length !== 1) return;
+    DEV.keys = (DEV.keys + e.key.toLowerCase()).slice(-5);
+    if (DEV.keys === 'xyzzy') {
+      DEV.keys = '';
+      devToggle();
+    }
+  });
+  // スマホ：試合中にタイトルを4秒以内に7回タップすると出し入れ
+  const titleEl = document.querySelector('h1');
+  if (titleEl) {
+    titleEl.addEventListener('click', () => {
+      if (devStage.hidden) return;
+      const now = performance.now();
+      DEV.taps = DEV.taps.filter((t) => now - t < 4000);
+      DEV.taps.push(now);
+      if (DEV.taps.length >= 7) {
+        DEV.taps = [];
+        devToggle();
+      }
+    });
+  }
+
   window.keshigomu = {
     engine,
     get erasers() { return erasers; },

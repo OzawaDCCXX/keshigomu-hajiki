@@ -922,3 +922,25 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; transition: o
 .jin-hud.lite .jin-score, .jin-hud.lite .jin-bar { display: none; }
 .jin-hud.lite .jin-left { grid-row: 1; grid-column: 1 / -1; text-align: center; } /* 3本先取の勝ち数（#33） */
 .jin-hud.lite { padding: 6px 10px; }
+
+/* 開発用の確認機能（ふだんは出ない） */
+.dev-panel {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 7;
+  display: flex;
+  gap: 4px;
+  opacity: .55;
+}
+.dev-panel button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, .3);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .8);
+  font: bold 14px system-ui, sans-serif;
+  color: #333;
+  cursor: pointer;
+}
