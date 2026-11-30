@@ -47,7 +47,7 @@
 
   window.createJintori = function createJintori(cfg) {
     const { engine, view, fx, stage, WIDTH, HEIGHT, DESK, PLAYERS } = cfg;
-    const { Body, Events, Vector } = Matter;
+    const { Body, Bodies, Composite, Events, Vector } = Matter;
     const LEFT = DESK.x - DESK.w / 2;
     const TOP = DESK.y - DESK.h / 2;
     const COLS = Math.round(DESK.w / CELL);
@@ -808,6 +808,7 @@
       tctx.clearRect(0, 0, tint.width, tint.height);
       dirty = true;
       sheet.visible = true;
+      setFences(full);
       kasuMesh.visible = full;
       hud.hidden = false;
       black = opts.black ? opts.black.slice() : [0, 0]; // 3本先取では穢れを次の本へ引き継ぐ（#33）
@@ -831,6 +832,7 @@
       full = false;
       bodies = [];
       sheet.visible = false;
+      setFences(false);
       kasuMesh.visible = false;
       kasu = [];
       hud.hidden = true;
@@ -1136,6 +1138,62 @@
       timers.push(setTimeout(finish, GRADE_MS));
     }
 
+    // ---- 定規の柵（#35）：陣取りだけ。動かない壁で、まん中と四すみがあいていて、そこから落ちる ----
+    const RULER_H = 20;      // 定規の高さ（見た目）
+    const RULER_T = 6;       // 定規の厚さ（当たり判定。見た目は4）
+    const RULERS = (() => {
+      const L = LEFT;
+      const R = LEFT + DESK.w;
+      const T = TOP;
+      const B = TOP + DESK.h;
+      const cx = DESK.x;
+      const cy = DESK.y;
+      const off = 6; // 机のふちから少し内側
+      return [
+        { x: cx - 190, y: T + off, len: 260, rot: 0 }, { x: cx + 190, y: T + off, len: 260, rot: 0 },
+        { x: cx - 190, y: B - off, len: 260, rot: 0 }, { x: cx + 190, y: B - off, len: 260, rot: 0 },
+        { x: L + off, y: cy, len: 180, rot: Math.PI / 2 }, { x: R - off, y: cy, len: 180, rot: Math.PI / 2 },
+      ];
+    })();
+    function rulerBodies() {
+      return RULERS.map((r) => Bodies.rectangle(r.x, r.y, r.len, RULER_T, {
+        isStatic: true, angle: r.rot, restitution: 0.5, friction: 0.1, label: 'ruler',
+      }));
+    }
+    let fenceBodies = [];
+    // 定規の見た目：透明なプラスチックに目盛りと数字
+    const rulerTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = 'rgba(205,232,255,0.92)';
+      g.fillRect(0, 0, 512, 64);
+      g.fillStyle = '#23384d';
+      for (let i = 0; i < 60; i++) g.fillRect(8 + i * 8.3, 0, 2, i % 10 === 0 ? 28 : i % 5 === 0 ? 20 : 12);
+      g.font = 'bold 14px system-ui, sans-serif';
+      for (let i = 0; i <= 5; i++) g.fillText(String(i * 5), 6 + i * 83, 46);
+      return new THREE.CanvasTexture(c);
+    })();
+    const fenceGroup = new THREE.Group();
+    fenceGroup.visible = false;
+    RULERS.forEach((r) => {
+      const side = new THREE.MeshStandardMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.85, roughness: 0.3 });
+      const face = new THREE.MeshStandardMaterial({ map: rulerTex, transparent: true, opacity: 0.95, roughness: 0.3 });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(r.len, RULER_H, 4), [side, side, side, side, face, face]);
+      m.position.set(r.x - WIDTH / 2, RULER_H / 2, r.y - HEIGHT / 2);
+      m.rotation.y = -r.rot;
+      m.castShadow = true;
+      fenceGroup.add(m);
+    });
+    view.scene.add(fenceGroup);
+    function setFences(on) {
+      fenceBodies.forEach((b) => Composite.remove(engine.world, b));
+      fenceBodies = on ? rulerBodies() : [];
+      if (on) Composite.add(engine.world, fenceBodies);
+      fenceGroup.visible = on;
+    }
+
     // ---- オンライン対戦の位置合わせ（#31） ----
     // はじいた側の画面の結果を正とし、打ち終わりに陣地・消しカス・大きさ・このターンの得点を相手へ送る
     function r1(v) { return Math.round(v * 10) / 10; }
@@ -1216,6 +1274,8 @@
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用
       get active() { return active; },
       get full() { return full; },
+      // CPUの先読み用：今の柵と同じ当たり判定の定規（別の物理世界に置く）
+      fenceClones() { return fenceBodies.length ? rulerBodies() : []; },
       setSeries(text) { seriesText = text; updateHud(); },
       get busy() { return !!slow; },
       get shotsLeft() { return turnsEach * 2 - shotsDone; },

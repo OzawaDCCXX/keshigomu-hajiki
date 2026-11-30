@@ -798,6 +798,7 @@
     Matter.Pairs.clear(simEngine.pairs);
     const bodies = erasers.map(cloneEraser);
     Composite.add(simEngine.world, bodies);
+    Composite.add(simEngine.world, jin.fenceClones()); // 陣取りの定規の柵（#35）
     const st = { player, bodies, maxPower: power >= MAX_POWER, contact: false, zesshou: false, zesshouDir: null };
     simState = st;
     const me = bodies[player];
