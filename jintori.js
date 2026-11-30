@@ -296,7 +296,7 @@
 
     // ---- 陣地とマス目 ----
     function tintColor(player) {
-      return player === 0 ? 'rgba(224,90,71,0.26)' : 'rgba(63,127,209,0.26)';
+      return player === 0 ? 'rgba(224,90,71,0.26)' : 'rgba(40,110,230,0.4)';
     }
 
     function claim(c, r, player) {
