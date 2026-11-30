@@ -1,6 +1,7 @@
 // 対戦前の消しゴム選択画面（#8）
 // 各プレイヤーが消しゴムを選んで「対戦スタート」を押すと、
 // 'keshigomu:start' イベントで main.js に選んだ種類を伝える。
+// 対戦相手（ふたりで対戦／CPUのキャラ）もここで選ぶ（#20）。
 
 (() => {
   'use strict';
@@ -18,6 +19,42 @@
   const reselectBtn = document.getElementById('reselect');
 
   const picks = ['normal', 'normal'];
+  const CHARS = window.CPU_CHARS;
+  let opponent = null; // null = ふたりで対戦、それ以外は CPU のキャラ
+  const opponentsEl = document.getElementById('opponents');
+  const p1Title = document.getElementById('p1-title');
+  const p2Title = document.getElementById('p2-title');
+
+  // 対戦相手のボタン（ふたりで対戦／CPUのキャラ3人）
+  const opponentButtons = [];
+  function addOpponent(c) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'opponent';
+    if (c) {
+      btn.innerHTML = `
+        <span class="opp-face">${c.avatar}</span>
+        <span class="opp-level">レベル${c.level}</span>
+        <span class="opp-name">${c.name}</span>
+        <span class="opp-desc">${c.desc}</span>`;
+    } else {
+      btn.innerHTML = `
+        <span class="opp-face opp-two" aria-hidden="true">2P</span>
+        <span class="opp-level">1台で交代</span>
+        <span class="opp-name">ふたりで対戦</span>
+        <span class="opp-desc">となりの人と交代ではじき合う。</span>`;
+    }
+    btn.addEventListener('click', () => {
+      opponent = c;
+      // CPUのキャラは得意な消しゴムを最初から選んでおく（変えてもよい）
+      if (c) picks[1] = c.eraser;
+      refresh();
+    });
+    opponentButtons.push({ btn, c });
+    opponentsEl.appendChild(btn);
+  }
+  addOpponent(null);
+  CHARS.forEach(addOpponent);
 
   function statDots(n) {
     return '●'.repeat(n) + '○'.repeat(3 - n);
@@ -62,6 +99,9 @@
   });
 
   function refresh() {
+    opponentButtons.forEach(({ btn, c }) => btn.setAttribute('aria-pressed', String(c === opponent)));
+    p1Title.textContent = opponent ? 'あなた' : 'プレイヤー1';
+    p2Title.textContent = opponent ? `${opponent.name}（CPU）` : 'プレイヤー2';
     document.querySelectorAll('.picker').forEach((picker) => {
       const player = Number(picker.dataset.player);
       picker.querySelectorAll('.choice').forEach((btn) => {
@@ -83,7 +123,7 @@
     stageEl.hidden = false;
     turnEl.hidden = false;
     helpEl.hidden = false;
-    window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: picks.slice() }));
+    window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: { picks: picks.slice(), cpu: opponent } }));
   }
 
   startBtn.addEventListener('click', startMatch);
