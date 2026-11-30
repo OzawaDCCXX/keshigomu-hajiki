@@ -8,7 +8,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%B5%B6%E6%B6%88&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=18">
+  <!-- 「黒滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E9%BB%92%E6%BB%85&amp;display=swap">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <header>
@@ -33,6 +35,33 @@
         <span class="mode-desc">机の落書きを消した広さを競う。消しカスを拾うと大きくなる。落としても勝ち。</span>
       </button>
     </div>
+    <!-- ルール説明（#27）。スマホでプレイ画面を隠さないよう、ここと試合中の「ルール」ボタンで見る -->
+    <details id="rules" class="rules">
+      <summary>ルールを見る</summary>
+      <div class="rules-body" data-rules="classic">
+        <h3>はじき落とし</h3>
+        <ul>
+          <li>自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。</li>
+          <li>往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。</li>
+          <li>左右に動く回転ゲージを止めると、手が指ではじきます。中央ならまっすぐ、右寄りなら右へ、左寄りなら左へ曲がります。机の上に予想コースが出ます。</li>
+          <li>相手を机から落としたら勝ち。ふつうに当てただけでは一撃で落ちません。</li>
+          <li>赤く光る所は弱点です。パワー最大（真っ赤）で相手の弱点に当てると、必殺「絶消」で大きく吹き飛ばせます。</li>
+          <li>オンライン対戦では自分の番だけ操作でき、相手の操作もこちらの画面に出ます。</li>
+        </ul>
+      </div>
+      <div class="rules-body" data-rules="jintori">
+        <h3>陣取り（消す）</h3>
+        <ul>
+          <li>操作は、はじき落としと同じです（引っぱって向き → パワー → 回転）。</li>
+          <li>机いっぱいの鉛筆の落書きを、消しゴムが通った所から消していきます。消した所はその消しゴムの持ち主の陣地（うすい色）です。当てられて滑った相手の跡は相手の陣地になります。一度消した所は取り返せません。</li>
+          <li>消すと横に消しカスがこぼれ、次の番からは誰でも拾えます。拾うと大きく重くなり押し負けにくくなりますが、滑る距離が短くなり、机のふちの手前で落ちやすく、弱点も大きくなります。</li>
+          <li>強く当てられると、吸収したカスが飛び散って小さくなります。大きい相手を削るとスローになります。</li>
+          <li>絶消（パワー最大で相手の弱点に当てる）は、相手を削る技です。カスを大量に吐き出させ、本体も少し小さくします。</li>
+          <li>消すほど自分の消しゴムが黒ずみ、少し滑りにくくなります。真っ黒になると「黒滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を吹き飛ばしてカスを吐き出させ、消しゴムは白に戻ります。</li>
+          <li>ターンが終わるたびに先生が採点します。おたがい8回で、消した広さが多いほうの勝ち。その前に相手を机から落としても勝ちです。</li>
+        </ul>
+      </div>
+    </details>
     <h2>だれと対戦する？</h2>
     <div id="opponents" class="opponents"></div>
     <h2>消しゴムを選ぼう</h2>
@@ -78,6 +107,16 @@
     <!-- 3Dの机と消しゴム（Three.js）の上に、入力とゲージ用のキャンバスを重ねる -->
     <canvas id="view3d" aria-hidden="true"></canvas>
     <canvas id="game"></canvas>
+    <!-- 試合中にルールを見るボタンと、その画面（#27） -->
+    <button id="rules-btn" class="rules-btn" type="button" aria-label="ルールを見る">ルール</button>
+    <div id="rules-overlay" class="rules-overlay" hidden>
+      <div class="rules-card">
+        <div class="rules-card-body"></div>
+        <button id="rules-close" type="button">とじる</button>
+      </div>
+    </div>
+    <!-- 陣取りモードで消しゴムが真っ黒になったら出る（#27） -->
+    <button id="liberate" class="liberate-btn" type="button" hidden>黒滅</button>
     <!-- オンライン対戦の通信の状態（net.js） -->
     <p id="net-status" class="net-status" role="status" hidden></p>
 
@@ -90,23 +129,21 @@
     </div>
   </main>
 
-  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、手が指ではじきます。回転ゲージの間は、机の上に曲がっていく予想コースと回る向きの矢印が出ます。中央ならまっすぐ、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。CPU対戦では、相手も同じようにゲージを止めてはじきます。ふつうに当てただけでは一撃で落ちません。消しゴムの赤く光る所は弱点です。パワーを最大（真っ赤）にして相手の弱点に当てると、必殺「絶消」で相手を大きく吹き飛ばせます。オンライン対戦では自分の番だけ操作でき、相手が引っぱる様子やゲージもこちらの画面に出ます。</p>
 
-  <p id="help-jin" class="help" hidden>陣取り（消す）モード：机いっぱいに鉛筆の落書きがあり、消しゴムが通った所が消えて、その消しゴムの持ち主の陣地（うすい色）になります。当てられて滑った相手の跡は相手の陣地です。一度消した所は取り返せません。消すと横に消しカスがこぼれ、次の番からは誰でも拾えます。カスに触れると吸収して大きく重くなり、押し負けにくくなりますが、滑る距離が短くなり、机のふちの手前で落ちやすくなり、弱点も大きくなります。強く当てられると吸収したカスが飛び散って小さくなります。大きい相手を削るとスローになります。絶消が決まると相手はカスを大量に吐き出します。ターンが終わるたびに先生が採点します。おたがい8回はじいたら、消した広さが多いほうの勝ち。その前に相手を机から落としても勝ちです。操作は、はじき落としと同じです（ドラッグで向き → パワーゲージ → 回転ゲージ）。</p>
 
   <!-- Matter.js（物理演算ライブラリ）をCDNから読み込む。バージョンは固定 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.20.0/matter.min.js"></script>
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=18"></script>
-  <script src="view3d.js?v=18"></script>
-  <script src="effects.js?v=18"></script>
-  <script src="jintori.js?v=18"></script>
-  <script src="main.js?v=18"></script>
-  <script src="cpu.js?v=18"></script>
-  <script src="select.js?v=18"></script>
+  <script src="erasers.js?v=19"></script>
+  <script src="view3d.js?v=19"></script>
+  <script src="effects.js?v=19"></script>
+  <script src="jintori.js?v=19"></script>
+  <script src="main.js?v=19"></script>
+  <script src="cpu.js?v=19"></script>
+  <script src="select.js?v=19"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=18"></script>
+  <script src="net.js?v=19"></script>
 </body>
 </html>

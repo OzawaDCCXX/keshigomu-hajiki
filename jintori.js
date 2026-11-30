@@ -23,6 +23,18 @@
   const SLOW_MS = 1000;      // スローの長さ（ミリ秒、実際の時間）
   const GRADE_MS = 1750;     // 先生の採点の長さ
   const PEN_RED = '#e0201b';
+  // ---- 黒ずみと黒滅（#27） ----
+  const BLACK_FULL = 3600;   // これだけのマスを自分で消すと消しゴムが真っ黒になる（ふつうの全力1発でおよそ半分）
+  const BLACK_AIR = 0.35;    // 黒いほど滑りが悪くなる割合（真っ黒で空気抵抗が 1+この値 倍）。0 にするとリスクなし
+  const LIB_ERASE_R = 150;   // 黒滅で一気に消える円の半径
+  const LIB_PUSH_R = 280;    // この距離までの相手を吹き飛ばす
+  const LIB_PUSH = 22;       // 真横で受けたときの吹き飛ぶ速さ（遠いほど弱い）
+  const LIB_FREEZE = 900;    // 放つ前に時間が止まる長さ（ミリ秒）
+  // ---- 陣取りの絶消：相手を削る ----
+  const ZESSHOU_SPILL = 0.8; // 吸収していたカスのうち吐き出す割合
+  const ZESSHOU_CHIP = 14;   // 本体が削れて出るカスの数
+  const ZESSHOU_WEAR = 0.12; // 本体が削れて小さくなる量（倍率）
+  const MAX_WEAR = 0.36;     // 削れる量の上限
 
   // 毎回同じ絵になるように、決まった順で数を出す乱数
   function seeded(seed) {
@@ -56,6 +68,8 @@
     let slow = null;                      // スロー演出 { until }
     let grading = null;                   // 採点の演出
     let timers = [];
+    let black = [0, 0];                   // 消しゴムの黒ずみ（0 真っ白 〜 1 真っ黒）
+    let bodies = [];                      // 今の試合の消しゴム
 
     // ---- 落書きの絵（キャンバス） ----
     const doodle = document.createElement('canvas');   // 鉛筆の落書き（消すと透明になる）
@@ -293,6 +307,7 @@
       gainX[player] += LEFT + (c + 0.5) * CELL;
       gainY[player] += TOP + (r + 0.5) * CELL;
       acc[player]++;
+      black[player] = Math.min(1, black[player] + 1 / BLACK_FULL);
       tctx.fillStyle = tintColor(player);
       tctx.fillRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
     }
@@ -347,14 +362,20 @@
       const f = s / (p.scale || 1);
       if (Math.abs(f - 1) > 1e-4) Body.scale(body, f, f); // 重さ（質量）も面積に合わせてふえる
       p.scale = s;
-      p.air = p.type.frictionAir * (1 + (s - 1) * AIR_PER_SCALE);
-      body.frictionAir = Math.max(body.frictionAir, p.air);
+      updateAir(body);
       const w = p.weakBase;
       if (w) p.weak = { x: w.x * s, y: w.y * s, r: w.r * s }; // 弱点も大きくなる（光の輪は3Dで一緒に大きくなる）
     }
+    // ふだんの空気抵抗：大きいほど・黒いほど強くなる（滑る距離が短い）
+    function updateAir(body) {
+      const p = body.plugin;
+      p.black = black[p.player];
+      p.air = p.type.frictionAir * (1 + ((p.scale || 1) - 1) * AIR_PER_SCALE) * (1 + p.black * BLACK_AIR);
+      body.frictionAir = Math.max(body.frictionAir, p.air);
+    }
     function addKasu(body, n) {
       body.plugin.kasu = Math.max(0, (body.plugin.kasu || 0) + n);
-      setScale(body, scaleFor(body.plugin.kasu));
+      setScale(body, Math.max(0.6, scaleFor(body.plugin.kasu) - (body.plugin.wear || 0)));
     }
 
     // ---- 消しカス ----
@@ -488,11 +509,15 @@
       <span class="jin-score p1"><span class="jin-name"></span><b>0.0%</b></span>
       <span class="jin-left"></span>
       <span class="jin-score p2"><span class="jin-name"></span><b>0.0%</b></span>
-      <span class="jin-bar"><i class="b1"></i><i class="b2"></i></span>`;
+      <span class="jin-bar"><i class="b1"></i><i class="b2"></i></span>
+      <span class="jin-black p1"><span class="jin-black-label">黒ずみ</span><span class="jin-meter"><i></i></span></span>
+      <span></span>
+      <span class="jin-black p2"><span class="jin-meter"><i></i></span><span class="jin-black-label">黒ずみ</span></span>`;
     stage.append(canvas, hud);
     const hudScores = hud.querySelectorAll('.jin-score b');
     const hudNames = hud.querySelectorAll('.jin-name');
     const hudLeft = hud.querySelector('.jin-left');
+    const hudBlack = hud.querySelectorAll('.jin-black');
     const bar1 = hud.querySelector('.b1');
     const bar2 = hud.querySelector('.b2');
 
@@ -506,6 +531,14 @@
       bar2.style.width = `${shown[1]}%`;
       const left = Math.max(0, turnsEach * 2 - shotsDone);
       hudLeft.textContent = left > 0 ? `のこり ${left} 回` : '最後の採点';
+      updateBlackHud();
+    }
+    function updateBlackHud() {
+      hudBlack.forEach((el, i) => {
+        el.querySelector('i').style.width = `${black[i] * 100}%`;
+        el.classList.toggle('full', black[i] >= 1);
+        el.querySelector('.jin-black-label').textContent = black[i] >= 1 ? '黒滅OK！' : '黒ずみ';
+      });
     }
 
     // 花丸の道すじ（画面の座標）：まん中のうずまき → まわりの花びら
@@ -771,9 +804,13 @@
       sheet.visible = true;
       kasuMesh.visible = true;
       hud.hidden = false;
+      black = [0, 0];
+      bodies = erasers;
       erasers.forEach((b) => {
         b.plugin.kasu = 0;
         b.plugin.scale = 1;
+        b.plugin.wear = 0;
+        b.plugin.black = 0;
         b.plugin.air = b.plugin.type.frictionAir;
       });
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -783,6 +820,7 @@
 
     function stop() {
       active = false;
+      bodies = [];
       sheet.visible = false;
       kasuMesh.visible = false;
       kasu = [];
@@ -831,6 +869,8 @@
         }
       });
       pickUp(erasers);
+      erasers.forEach(updateAir); // 黒ずみが進んだら滑りも悪くなる
+      updateBlackHud();
     }
 
     function startSlow(at, count) {
@@ -867,13 +907,127 @@
     }
 
     // 絶消が決まったとき：相手はカスを大量に吐き出す（吸収した分の7割＋本体が削れた分）
+    // 陣取りの絶消は「相手を削る」技：吸収していたカスの大半と、削れた本体のカスを吐き出させ、本体も小さくする
     function onZesshou(attacker, target) {
       if (!active) return;
-      const n = Math.ceil((target.plugin.kasu || 0) * 0.7);
-      if (n) addKasu(target, -n);
+      const n = Math.ceil((target.plugin.kasu || 0) * ZESSHOU_SPILL);
+      target.plugin.wear = Math.min(MAX_WEAR, (target.plugin.wear || 0) + ZESSHOU_WEAR);
+      addKasu(target, -n);
       const away = Vector.normalise(Vector.sub(target.position, attacker.position));
-      burst(target, n + 10, away, 7);
+      burst(target, n + ZESSHOU_CHIP, away, 7);
     }
+
+    // ---- 黒滅 ----
+    function canLiberate(player) {
+      return active && black[player] >= 1;
+    }
+
+    // 円の中を一気に消して陣地にする
+    function eraseCircle(x, y, R, player) {
+      dctx.save();
+      dctx.globalCompositeOperation = 'destination-out';
+      dctx.fillStyle = '#000';
+      dctx.beginPath();
+      dctx.arc((x - LEFT) * TEX, (y - TOP) * TEX, R * TEX, 0, Math.PI * 2);
+      dctx.fill();
+      dctx.restore();
+      const c0 = Math.max(0, Math.floor((x - R - LEFT) / CELL));
+      const c1 = Math.min(COLS - 1, Math.floor((x + R - LEFT) / CELL));
+      const r0 = Math.max(0, Math.floor((y - R - TOP) / CELL));
+      const r1 = Math.min(ROWS - 1, Math.floor((y + R - TOP) / CELL));
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const dx = LEFT + (c + 0.5) * CELL - x;
+          const dy = TOP + (r + 0.5) * CELL - y;
+          if (dx * dx + dy * dy <= R * R) claim(c, r, player);
+        }
+      }
+      dirty = true;
+    }
+
+    // player の消しゴムにためた黒を解き放つ。時間を止めて演出し、明けた瞬間にまわりを消し飛ばす。
+    // 終わったら onDone を呼ぶ（main.js はここから消しゴムが止まるのを待つ）
+    function liberate(player, erasers, freeze, onRelease) {
+      const me = erasers[player];
+      const them = erasers[1 - player];
+      const at = { x: me.position.x, y: me.position.y };
+      freeze(true);
+      fx.liberate({
+        at,
+        radius: LIB_ERASE_R,
+        freezeMs: LIB_FREEZE,
+        onRelease: () => {
+          eraseCircle(at.x, at.y, LIB_ERASE_R, player);
+          black[player] = 0; // 黒を出しきって真っ白に戻る
+          updateAir(me);
+          const d = Vector.magnitude(Vector.sub(them.position, at));
+          if (!them.plugin.fallen && d < LIB_PUSH_R) {
+            const away = d > 1 ? Vector.normalise(Vector.sub(them.position, at)) : { x: 1, y: 0 };
+            const k = 1 - d / LIB_PUSH_R;
+            Body.setVelocity(them, Vector.mult(away, 6 + LIB_PUSH * k));
+            Body.setAngularVelocity(them, (Math.random() < 0.5 ? -1 : 1) * 0.25 * k);
+            const n = Math.ceil((them.plugin.kasu || 0) * 0.5);
+            addKasu(them, -n);
+            burst(them, n + 6, away, 6);
+          }
+          // 机の上のカスも吹き飛ぶ
+          kasu.forEach((q) => {
+            const dx = q.x - at.x;
+            const dy = q.y - at.y;
+            const dd = Math.hypot(dx, dy);
+            if (dd < LIB_PUSH_R && dd > 0.1) {
+              const f = (1 - dd / LIB_PUSH_R) * 9;
+              q.vx += (dx / dd) * f;
+              q.vy += (dy / dd) * f;
+              q.vz = Math.max(q.vz, f * 0.5);
+              q.z = Math.max(q.z, 1);
+            }
+          });
+          // 消しゴム自身から黒鉛のカスが飛び散る
+          for (let i = 0; i < 12; i++) {
+            const a = Math.random() * Math.PI * 2;
+            newKasu(at.x, at.y, Math.cos(a) * 5, Math.sin(a) * 5, true, 3 + Math.random() * 3, me);
+          }
+          freeze(false);
+          onRelease();
+        },
+      });
+    }
+
+    // 黒ずみの見た目（3D）：真っ黒になったら黒いオーラをまとう
+    const auraTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(10,8,16,0.95)');
+      grad.addColorStop(0.45, 'rgba(30,20,50,0.7)');
+      grad.addColorStop(0.75, 'rgba(110,70,200,0.35)');
+      grad.addColorStop(1, 'rgba(110,70,200,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    })();
+    const auras = [0, 1].map(() => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: auraTex, transparent: true, depthWrite: false }));
+      sp.visible = false;
+      sp.renderOrder = 2;
+      view.scene.add(sp);
+      return sp;
+    });
+    view.addFrameHook((now) => {
+      auras.forEach((sp, i) => {
+        const b = bodies[i];
+        const on = active && b && !b.plugin.fallen && black[i] >= 1;
+        sp.visible = !!on;
+        if (!on) return;
+        const t = b.plugin.type;
+        const size = Math.hypot(t.w, t.h) * (b.plugin.scale || 1) * (1.9 + 0.25 * Math.sin(now / 180 + i));
+        sp.scale.set(size, size, 1);
+        sp.position.set(b.position.x - WIDTH / 2, 4, b.position.y - HEIGHT / 2);
+        sp.material.opacity = 0.75 + 0.2 * Math.sin(now / 130 + i * 2);
+      });
+    });
 
     // ターンの終わり：先生の採点を見せてから done を呼ぶ
     function grade(done) {
@@ -911,7 +1065,9 @@
     }
 
     return {
-      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud,
+      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate,
+      get black() { return black; },
+      setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // 動作確認用
       get active() { return active; },
       get busy() { return !!slow; },
       get shotsLeft() { return turnsEach * 2 - shotsDone; },

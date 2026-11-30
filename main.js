@@ -53,6 +53,8 @@
   const ZESSHOU_FREEZE = 1100;     // 絶消で時間が止まる長さ（ミリ秒）
   const ZESSHOU_AIR = 0.02;        // 絶消で吹き飛ぶ間の空気抵抗（小さいほど遠くまで飛ぶ）
   const ZESSHOU_SPEED = 30;        // 絶消で吹き飛ぶ速さ（この速さとAIRなら机の対角線より遠くまで飛ぶ）
+  // 陣取りモードの絶消は「相手を削る」技（#27）。吹き飛びは控えめにし、一撃で落ちない決まりもそのまま効かせる
+  const JIN_ZESSHOU_SPEED = 14;
 
   // 「止まった」とみなす速さ
   const STOP_SPEED = 0.08;
@@ -202,7 +204,8 @@
 
   function updateTurnLabel() {
     const name = PLAYERS[current].name;
-    if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
+    if ((phase === 'moving' && turn && turn.liberate) || phase === 'liberate') turnEl.textContent = `${name}：黒滅！`;
+    else if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
     else if (phase === 'waiting') turnEl.textContent = '相手の画面と位置を合わせています…';
     else if (phase === 'grading') turnEl.textContent = '先生が採点しています…';
     else if (isAutoTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
@@ -214,7 +217,7 @@
     else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
     else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
-    turnEl.classList.toggle('moving', phase === 'moving' || phase === 'flick' || phase === 'waiting' || phase === 'grading');
+    turnEl.classList.toggle('moving', ['moving', 'flick', 'waiting', 'grading', 'liberate'].includes(phase));
   }
 
   // ---- 入力（マウス・タッチ共通のポインターイベント） ----
@@ -493,8 +496,9 @@
   }
 
   function zesshouLaunch(attacker, target, dir) {
-    target.frictionAir = ZESSHOU_AIR;
-    Body.setVelocity(target, Vector.mult(dir, ZESSHOU_SPEED));
+    const jintori = isJintori();
+    if (!jintori) target.frictionAir = ZESSHOU_AIR;
+    Body.setVelocity(target, Vector.mult(dir, jintori ? JIN_ZESSHOU_SPEED : ZESSHOU_SPEED));
     // 回る向きは、はじいた消しゴムが進んできた向きで決める（オンライン対戦で両方の画面がそろうよう乱数は使わない）
     const cross = dir.x * attacker.velocity.y - dir.y * attacker.velocity.x;
     Body.setAngularVelocity(target, (cross < 0 ? -1 : 1) * 0.35);
@@ -507,7 +511,8 @@
   // 当てられた側がこのターンに動いた道のりを数え、残りの道のりで止まりきれる速さになるよう
   // 空気抵抗を強める（勢いよく飛び出して、ふちの手前でぐっと止まる）。絶消のときはかけない
   function limitKnock() {
-    if (!turn || turn.zesshou) return;
+    // 黒滅はふつうの上限なしで吹き飛ばす。陣取りの絶消は上限あり（削る技なので）
+    if (!turn || turn.liberate || (turn.zesshou && !isJintori())) return;
     limitKnockOf(erasers[1 - turn.player]);
   }
 
@@ -685,6 +690,35 @@
     updateTurnLabel();
   }
 
+  // ---- 黒滅（陣取りモード #27） ----
+  // 消しゴムが真っ黒なら、はじく代わりに放てる（その番の行動になる）
+  function canLiberateNow() {
+    return isJintori() && phase === 'aim' && !drag && !shot && !flick && jin.canLiberate(current);
+  }
+  function liberate() {
+    if (!canLiberateNow()) return false;
+    turnNo++;
+    turn = { player: current, maxPower: false, contact: true, zesshou: false, liberate: true };
+    erasers.forEach((b) => {
+      b.plugin.travel = 0;
+      b.plugin.lastPos = { x: b.position.x, y: b.position.y };
+      b.frictionAir = airOf(b);
+    });
+    jin.beginTurn(erasers);
+    phase = 'liberate';
+    updateTurnLabel();
+    const id = matchId;
+    jin.liberate(current, erasers, (stop) => { runner.enabled = !stop; }, () => {
+      if (id !== matchId) return;
+      phase = 'moving';
+      stillFrames = 0;
+      updateTurnLabel();
+    });
+    return true;
+  }
+  const libBtn = document.getElementById('liberate');
+  libBtn.addEventListener('click', () => liberate());
+
   function finishJintori() {
     const [a, b] = jin.scores;
     const note = `${a.toFixed(1)}% 対 ${b.toFixed(1)}%`;
@@ -757,7 +791,7 @@
       if (st.zesshou && !launched) {
         launched = true;
         zesshouLaunch(me, them, st.zesshouDir);
-      } else if (!st.zesshou) {
+      } else if (!st.zesshou || isJintori()) {
         limitKnockOf(them);
       }
       markFallen(bodies);
@@ -786,6 +820,10 @@
     get cpuPlayer() { return cpuPlayer; },
     // CPUがはじき方を考え始めてよい状態か
     get ready() { return phase === 'aim' && isCpuTurn() && !drag && !shot && !flick; },
+    // 黒滅（陣取りモード）：放てるか・放つ
+    get canLiberate() { return isCpuTurn() && canLiberateNow(); },
+    liberate() { return isCpuTurn() && liberate(); },
+    LIB_RANGE: 230,
     get phase() { return phase; },
     get stage() { return shot ? shot.stage : null; },
     get gaugeT0() { return shot ? shot.t0 : 0; },
@@ -1067,6 +1105,7 @@
   function drawOverlay(now) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    libBtn.hidden = !(canLiberateNow() && !isAutoTurn());
     if (phase !== 'aim' || !erasers.length) return;
     const b = erasers[current];
 
