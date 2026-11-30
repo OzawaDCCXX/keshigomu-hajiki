@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%B5%B6%E6%B6%88&amp;display=swap">
   <!-- 「黒滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E9%BB%92%E6%BB%85%E7%A5%93&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
   <header>
@@ -47,7 +47,7 @@
           <li>相手を机から落としたら1本。3本先取で勝ちです。ふつうに当てただけでは一撃で落ちません。</li>
           <li>赤く光る所は弱点です。パワー最大（真っ赤）で相手の弱点に当てると、必殺「絶消」で大きく吹き飛ばせます。</li>
           <li>机には鉛筆の落書きがあり、消しゴムが通ると消えます。消すほど自分の消しゴムに穢れがたまって黒くなり、少し滑りにくくなります。穢れがたまりきると「開放可能」と表示され、「黒滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を大きく吹き飛ばして、消しゴムは白に戻ります。たまった穢れは次の本へ引き継がれます。</li>
-          <li>相手の穢れが「開放可能」のときに絶消を決めると、大技「祓滅（ふつめつ）」になります。机の落書きとふたりの穢れがすべて消えます。相手はあまり飛ばず、放った自分の消しゴムはかなり小さくなって落とされやすくなります。</li>
+          <li>相手の穢れが「開放可能」のときに絶消を決めると、大技「祓滅（ふつめつ）」になります。落書きとふたりの穢れ、そして相手の消しゴムまで、机と自分以外のすべてが消し飛び、その本の勝ちです。</li>
           <li>オンライン対戦では自分の番だけ操作でき、相手の操作もこちらの画面に出ます。</li>
         </ul>
       </div>
@@ -60,7 +60,7 @@
           <li>強く当てられると、吸収したカスが飛び散って小さくなります。大きい相手を削るとスローになります。</li>
           <li>絶消（パワー最大で相手の弱点に当てる）は、相手を削る技です。カスを大量に吐き出させ、本体も少し小さくします。</li>
           <li>消すほど自分の消しゴムに穢れがたまって黒くなり、少し滑りにくくなります。穢れがたまりきると「開放可能」と表示され、「黒滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を吹き飛ばしてカスを吐き出させ、消しゴムは白に戻ります。</li>
-          <li>相手の穢れが「開放可能」のときに絶消を決めると、一発逆転の大技「祓滅（ふつめつ）」になります。ふたりの陣地・落書き・消しカス・定規の柵、ふたりの穢れまで、机の上の何もかもが消え、陣地は0から取り直しですが、消えたふたりの穢れはすべて放った側の得点になります。相手はあまり飛ばず、放った自分の消しゴムはかなり小さくなって落とされやすくなります。</li>
+          <li>相手の穢れが「開放可能」のときに絶消を決めると、一発逆転の大技「祓滅（ふつめつ）」になります。陣地・落書き・消しカス・定規の柵・ふたりの穢れ、そして相手の消しゴムまで、机と自分以外のすべてが消し飛び、その場で勝ちです。</li>
           <li>机のふちには動かない定規の柵があり、当たるとはね返ります。まん中と四すみはあいていて、そこからは落ちます。</li>
           <li>ターンが終わるたびに先生が採点します。おたがい8回で、消した広さが多いほうの勝ち。その前に相手を机から落としても勝ちです。</li>
         </ul>
@@ -140,14 +140,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=28"></script>
-  <script src="view3d.js?v=28"></script>
-  <script src="effects.js?v=28"></script>
-  <script src="jintori.js?v=28"></script>
-  <script src="main.js?v=28"></script>
-  <script src="cpu.js?v=28"></script>
-  <script src="select.js?v=28"></script>
+  <script src="erasers.js?v=29"></script>
+  <script src="view3d.js?v=29"></script>
+  <script src="effects.js?v=29"></script>
+  <script src="jintori.js?v=29"></script>
+  <script src="main.js?v=29"></script>
+  <script src="cpu.js?v=29"></script>
+  <script src="select.js?v=29"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=28"></script>
+  <script src="net.js?v=29"></script>
 </body>
 </html>

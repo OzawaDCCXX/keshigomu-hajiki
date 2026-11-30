@@ -814,15 +814,23 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; transition: o
 @keyframes purge-spin { from { rotate: 0deg; } to { rotate: 360deg; } }
 @keyframes purge-sub-in { from { opacity: 0; letter-spacing: 1.6em; } to { opacity: 1; } }
 @keyframes purge-out { to { opacity: 0; transform: scale(1.3); filter: blur(8px); } }
-/* ドーン！の瞬間の点滅 */
-.stage.purge-strobe #view3d { animation: purge-strobe .7s steps(1) both; }
+/* ドーンの瞬間は白黒。点滅も白黒のまま */
+.stage.purge-mono #view3d, .stage.purge-mono .fx-canvas, .stage.purge-mono .purge { filter: grayscale(1) contrast(1.35); }
+.stage.purge-mono.purge-strobe #view3d { animation: purge-strobe .7s steps(1) both; }
 @keyframes purge-strobe {
-  0% { filter: brightness(3) saturate(0); }
-  14% { filter: brightness(1.2) saturate(2.2) hue-rotate(40deg); }
-  28% { filter: brightness(2.4) saturate(0); }
-  42% { filter: brightness(1.1) saturate(2) hue-rotate(-40deg); }
-  56% { filter: brightness(1.8); }
-  70%, 100% { filter: none; }
+  0% { filter: grayscale(1) brightness(3); }
+  14% { filter: grayscale(1) brightness(.35) contrast(2); }
+  28% { filter: grayscale(1) brightness(2.6); }
+  42% { filter: grayscale(1) brightness(.5) contrast(1.8); }
+  56% { filter: grayscale(1) brightness(1.9); }
+  70%, 100% { filter: grayscale(1) contrast(1.35); }
+}
+/* 色が戻る瞬間：一気に色づく */
+.stage.purge-color #view3d, .stage.purge-color .fx-canvas { animation: purge-color 1s ease-out both; }
+@keyframes purge-color {
+  0% { filter: grayscale(1) brightness(2.2); }
+  30% { filter: saturate(2.4) brightness(1.25); }
+  100% { filter: none; }
 }
 
 /* ---- ルール説明（#27）：選択画面の折りたたみと、試合中の重ねて出す画面 ---- */
