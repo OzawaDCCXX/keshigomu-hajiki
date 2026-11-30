@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>消しゴムはじき</title>
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <header>
@@ -28,6 +28,8 @@
   </section>
 
   <main id="stage" class="stage" hidden>
+    <!-- 3Dの机と消しゴム（Three.js）の上に、入力とゲージ用のキャンバスを重ねる -->
+    <canvas id="view3d" aria-hidden="true"></canvas>
     <canvas id="game"></canvas>
 
     <div id="result" class="result" hidden>
@@ -39,13 +41,16 @@
     </div>
   </main>
 
-  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、はじきます。中央なら回転なし、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。</p>
+  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、手が指ではじきます。回転ゲージの間は、机の上に曲がっていく予想コースと回る向きの矢印が出ます。中央ならまっすぐ、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。</p>
 
   <!-- Matter.js（物理演算ライブラリ）をCDNから読み込む。バージョンは固定 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.20.0/matter.min.js"></script>
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
-  <script src="erasers.js?v=12"></script>
-  <script src="main.js?v=12"></script>
-  <script src="select.js?v=12"></script>
+  <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <script src="erasers.js?v=13"></script>
+  <script src="view3d.js?v=13"></script>
+  <script src="main.js?v=13"></script>
+  <script src="select.js?v=13"></script>
 </body>
 </html>
