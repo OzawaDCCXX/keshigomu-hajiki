@@ -449,3 +449,92 @@ canvas {
 .cpu-line { font-weight: bold; }
 .cpu-talk.pop .cpu-bubble { animation: talk-pop .35s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes talk-pop { from { transform: scale(.85); opacity: .4; } }
+
+/* ---- オンライン対戦（#23） ---- */
+.opp-online {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2fa37a, #2a7fb8);
+  padding: 6px;
+}
+.online-panel {
+  margin-top: 8px;
+  text-align: center;
+}
+.online-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.online-box {
+  padding: 14px;
+  border: 2px solid #e4dccd;
+  border-radius: 12px;
+  background: #fff;
+}
+.online-box h3 { margin: 0 0 4px; }
+.online-box p { margin: 0; font-size: .88rem; }
+.online-box .start { margin-top: 12px; }
+.online-join {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.online-join input {
+  width: 6.5em;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 2px solid #c9b28f;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: bold;
+  letter-spacing: .2em;
+  text-align: center;
+}
+.online-room {
+  padding: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: #fff7e0;
+}
+.online-room p { margin: 0; font-weight: bold; }
+.online-code-show {
+  font-size: 3rem;
+  letter-spacing: .25em;
+  color: var(--ink);
+}
+.online-room button {
+  margin-top: 8px;
+  padding: 6px 20px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.online-status { min-height: 1.5em; margin: 10px 0 0; font-weight: bold; }
+.online-status[data-kind="error"] { color: #c0392b; }
+
+/* 対戦中の通信の状態（相手を待っている、つなぎ直している など） */
+.net-status {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  margin: 0;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(30, 20, 10, .8);
+  color: #fff;
+  font-weight: bold;
+  font-size: .95rem;
+  white-space: nowrap;
+  pointer-events: none;
+}

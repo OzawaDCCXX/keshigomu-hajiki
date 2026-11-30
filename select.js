@@ -20,10 +20,13 @@
 
   const picks = ['normal', 'normal'];
   const CHARS = window.CPU_CHARS;
-  let opponent = null; // null = ふたりで対戦、それ以外は CPU のキャラ
+  const ONLINE = { online: true }; // オンライン対戦（#23）を選んだときの印
+  let opponent = null; // null = ふたりで対戦、ONLINE = オンライン対戦、それ以外は CPU のキャラ
   const opponentsEl = document.getElementById('opponents');
   const p1Title = document.getElementById('p1-title');
   const p2Title = document.getElementById('p2-title');
+  const p2Picker = document.querySelector('.picker.p2');
+  const onlinePanel = document.getElementById('online-panel');
 
   // 対戦相手のボタン（ふたりで対戦／CPUのキャラ3人）
   const opponentButtons = [];
@@ -31,7 +34,17 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'opponent';
-    if (c) {
+    if (c === ONLINE) {
+      btn.innerHTML = `
+        <span class="opp-face opp-online" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-width="4"/>
+          <ellipse cx="32" cy="32" rx="10" ry="22" fill="none" stroke="#fff" stroke-width="3.5"/>
+          <path d="M10 32 H54 M14 21 H50 M14 43 H50" stroke="#fff" stroke-width="3.5" fill="none"/></svg>
+        </span>
+        <span class="opp-level">ネットで対戦</span>
+        <span class="opp-name">オンライン対戦</span>
+        <span class="opp-desc">離れた所にいる友だちと、4けたの合言葉で対戦する。</span>`;
+    } else if (c) {
       btn.innerHTML = `
         <span class="opp-face">${c.avatar}</span>
         <span class="opp-level">レベル${c.level}</span>
@@ -47,7 +60,8 @@
     btn.addEventListener('click', () => {
       opponent = c;
       // CPUのキャラは得意な消しゴムを最初から選んでおく（変えてもよい）
-      if (c) picks[1] = c.eraser;
+      if (c && c !== ONLINE) picks[1] = c.eraser;
+      window.dispatchEvent(new CustomEvent('keshigomu:opponent', { detail: { online: c === ONLINE } }));
       refresh();
     });
     opponentButtons.push({ btn, c });
@@ -55,6 +69,7 @@
   }
   addOpponent(null);
   CHARS.forEach(addOpponent);
+  addOpponent(ONLINE);
 
   function statDots(n) {
     return '●'.repeat(n) + '○'.repeat(3 - n);
@@ -100,8 +115,13 @@
 
   function refresh() {
     opponentButtons.forEach(({ btn, c }) => btn.setAttribute('aria-pressed', String(c === opponent)));
+    const isOnline = opponent === ONLINE;
     p1Title.textContent = opponent ? 'あなた' : 'プレイヤー1';
-    p2Title.textContent = opponent ? `${opponent.name}（CPU）` : 'プレイヤー2';
+    p2Title.textContent = opponent && !isOnline ? `${opponent.name}（CPU）` : 'プレイヤー2';
+    // オンライン対戦：自分の消しゴムだけ選び、「対戦スタート」の代わりに部屋をつくる／合言葉で入る
+    p2Picker.hidden = isOnline;
+    startBtn.hidden = isOnline;
+    onlinePanel.hidden = !isOnline;
     document.querySelectorAll('.picker').forEach((picker) => {
       const player = Number(picker.dataset.player);
       picker.querySelectorAll('.choice').forEach((btn) => {
@@ -118,15 +138,22 @@
     refresh();
   }
 
-  function startMatch() {
+  // detail を渡すとそのまま使う（オンライン対戦では net.js が両者の消しゴムと弱点を決めて渡す）
+  function startMatch(detail) {
     selectEl.hidden = true;
     stageEl.hidden = false;
     turnEl.hidden = false;
     helpEl.hidden = false;
-    window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: { picks: picks.slice(), cpu: opponent } }));
+    window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: detail || { picks: picks.slice(), cpu: opponent } }));
   }
 
-  startBtn.addEventListener('click', startMatch);
+  startBtn.addEventListener('click', () => startMatch());
+
+  // net.js が使う窓口
+  window.keshigomuSelect = {
+    get myPick() { return picks[0]; },
+    startMatch,
+  };
   reselectBtn.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('keshigomu:select'));
     showSelect();
