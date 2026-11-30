@@ -640,3 +640,151 @@ canvas {
 }
 .shave.in .shave-word { animation: win-pop .7s cubic-bezier(.2, 1.8, .4, 1) both; }
 .shave.in .shave-count { animation: win-name .4s .2s ease-out both; }
+
+/* ---- 黒ずみメーター（#27） ---- */
+.jin-black { display: flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: bold; color: #3a3640; }
+.jin-black.p2 { justify-content: flex-end; }
+.jin-meter { position: relative; width: 70px; height: 7px; border-radius: 4px; background: #e4dccd; overflow: hidden; }
+.jin-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #8a8794, #1c1b22); }
+.jin-black.p2 .jin-meter i { left: auto; right: 0; background: linear-gradient(270deg, #8a8794, #1c1b22); }
+.jin-black.full { color: #6a3fe0; animation: lib-ready 0.9s ease-in-out infinite; }
+.jin-black.full .jin-meter i { background: #1c1b22; box-shadow: 0 0 6px #8f6bff; }
+@keyframes lib-ready { 50% { opacity: .55; } }
+
+/* 黒滅のボタン（真っ黒になったら出る） */
+.liberate-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  padding: 10px 20px;
+  border: 2px solid #8f6bff;
+  border-radius: 999px;
+  background: #15121c;
+  color: #fff;
+  font: inherit;
+  font-weight: bold;
+  font-size: 1.05rem;
+  letter-spacing: .08em;
+  box-shadow: 0 0 14px rgba(143, 107, 255, .8);
+  cursor: pointer;
+  animation: lib-btn 1.2s ease-in-out infinite;
+}
+@keyframes lib-btn { 50% { box-shadow: 0 0 26px rgba(143, 107, 255, 1); transform: scale(1.05); } }
+
+/* 黒滅の文字 */
+.liberate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 16%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  z-index: 4;
+}
+.lib-word {
+  font-family: "Dela Gothic One", system-ui, sans-serif;
+  font-size: clamp(2.8rem, 12vw, 6.5rem);
+  line-height: 1;
+  color: #0e0c12;
+  -webkit-text-stroke: 2px #d9d2ff;
+  letter-spacing: .04em;
+  filter: drop-shadow(0 0 10px rgba(143, 107, 255, .95)) drop-shadow(0 5px 0 #000);
+}
+.lib-sub {
+  margin-top: 6px;
+  font-weight: 900;
+  font-size: clamp(.8rem, 2.6vw, 1.2rem);
+  letter-spacing: .5em;
+  color: #d9d2ff;
+  text-shadow: 0 0 8px #8f6bff, 0 2px 0 #000;
+}
+.liberate.in .lib-word { animation: lib-in .8s cubic-bezier(.2, 1.6, .4, 1) both; }
+.liberate.in .lib-sub { animation: win-name .5s .25s ease-out both; }
+.liberate.out { animation: lib-out .7s ease-in forwards; }
+@keyframes lib-in {
+  0% { opacity: 0; transform: scale(2.4); filter: blur(10px); }
+  60% { opacity: 1; transform: scale(.92); }
+  100% { transform: scale(1); }
+}
+@keyframes lib-out { to { opacity: 0; transform: scale(1.4); filter: blur(8px); } }
+
+/* ---- ルール説明（#27）：選択画面の折りたたみと、試合中の重ねて出す画面 ---- */
+.rules {
+  margin: 0 0 18px;
+  padding: 8px 14px;
+  border: 2px solid #e4dccd;
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+.rules summary { cursor: pointer; font-weight: bold; }
+.rules-body h3, .rules-card h3 { margin: 10px 0 4px; font-size: 1.05rem; }
+.rules-body ul, .rules-card ul { margin: 0; padding-left: 1.2em; font-size: .9rem; line-height: 1.6; }
+.rules-btn {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 5;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, .9);
+  color: var(--ink);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: bold;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
+  cursor: pointer;
+}
+.rules-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, .55);
+}
+.rules-card {
+  max-width: 560px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+.rules-card button {
+  display: block;
+  margin: 12px auto 0;
+  padding: 6px 24px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* スマホなど幅のせまい画面では、得点表示を机の下に出して机を隠さないようにする（#27） */
+@media (max-width: 600px) {
+  .jin-hud {
+    position: static;
+    transform: none;
+    width: 100%;
+    margin-top: 8px;
+    font-size: .8rem;
+    box-shadow: none;
+  }
+  .jin-score b { font-size: 1.05rem; }
+  .jin-meter { width: 48px; }
+  /* 得点表示が机の下に来るので、ボタンは机の画面（幅×560/900 の高さ）の下の角に置く */
+  .rules-btn { padding: 3px 10px; font-size: .75rem; bottom: auto; top: calc((100vw - 32px) * .6222 - 32px); }
+  .liberate-btn { padding: 6px 14px; font-size: .9rem; right: 8px; bottom: auto; top: calc((100vw - 32px) * .6222 - 44px); }
+  .rules-overlay { position: fixed; border-radius: 0; z-index: 50; }
+}

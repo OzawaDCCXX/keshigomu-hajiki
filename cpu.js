@@ -319,6 +319,17 @@
     if (Math.random() < 0.6) say('think');
     const t0 = performance.now();
     await wait(300); // 「考え中」の表示を先に見せる
+    // 陣取りモードで真っ黒なら、相手が近いときは黒滅を放つ（#27）
+    if (AI.canLiberate) {
+      const me = AI.erasers[AI.cpuPlayer].position;
+      const them = AI.erasers[1 - AI.cpuPlayer].position;
+      if (Math.hypot(me.x - them.x, me.y - them.y) < AI.LIB_RANGE) {
+        say('zesshou');
+        await wait(500);
+        if (token === AI.matchId) AI.liberate();
+        return;
+      }
+    }
     const plan = await decide(c, token);
     if (!plan || token !== AI.matchId) return;
     await wait(700 + Math.random() * 500 - (performance.now() - t0));

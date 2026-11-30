@@ -38,7 +38,13 @@
     shaveText.hidden = true;
     shaveText.innerHTML = '<span class="shave-word">けずった！</span><span class="shave-count"></span>';
 
-    stage.append(canvas, zText, winText, shaveText);
+    // 陣取りモード（#27）：黒滅の文字
+    const libText = document.createElement('div');
+    libText.className = 'liberate';
+    libText.hidden = true;
+    libText.innerHTML = '<span class="lib-word">黒滅</span><span class="lib-sub">BLACK LIBERATION</span>';
+
+    stage.append(canvas, zText, winText, shaveText, libText);
 
     // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
@@ -357,7 +363,7 @@
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
           const g = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, HEIGHT * 0.25, WIDTH / 2, HEIGHT / 2, WIDTH * 0.62);
           g.addColorStop(0, 'rgba(120,0,10,0)');
-          g.addColorStop(1, `rgba(150,0,15,${0.65 * a})`);
+          g.addColorStop(1, `rgba(${dark.tint || '150,0,15'},${0.65 * a})`);
           ctx.fillStyle = g;
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
         }
@@ -569,6 +575,57 @@
       kick();
     }
 
+    // ---- 黒滅（陣取りモード #27） ----
+    // ためた黒を解き放つ。暗転の中で黒い渦が集まり、freezeMs 後に黒い衝撃波で一気に消し飛ばす
+    function liberate({ at, radius, freezeMs, onRelease }) {
+      const now = performance.now();
+      const s = view.project(at.x, at.y, 10);
+      dark = { t0: now, until: now + freezeMs + 300, fadeOut: 600, tint: '70,30,150' }; // 紫がかった暗転
+      cam.focus = { x: at.x, y: at.y };
+      cam.lift = 20;
+      cam.zoomTo = 0.32;
+      cam.zoomSpeed = 6;
+      shake(4, freezeMs / 1000);
+      // 黒い粒が吸い込まれていく（外から中心へ）
+      for (let i = 0; i < 70; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 120 + Math.random() * 160;
+        particles.push({
+          kind: 'spark', x: s.x + Math.cos(a) * r, y: s.y + Math.sin(a) * r * 0.7,
+          vx: -Math.cos(a) * r * 1.6, vy: -Math.sin(a) * r * 1.1,
+          size: 2 + Math.random() * 3, color: Math.random() < 0.7 ? '#141018' : '#9b7bff',
+          life: freezeMs / 1000 * (0.6 + Math.random() * 0.4), age: 0, gravity: 0,
+        });
+      }
+      tone(50, 0, freezeMs / 1000 + 0.2, 'sawtooth', 0.12, 120); // ためる低いうなり
+      noise(0, freezeMs / 1000, 0.15, 300, 0.5);
+      libText.hidden = false;
+      libText.classList.remove('in', 'out');
+      void libText.offsetWidth;
+      libText.classList.add('in');
+      later(freezeMs, () => {
+        const t = performance.now();
+        const q = view.project(at.x, at.y, 2);
+        const qr = view.project(at.x + radius, at.y, 2);
+        const rpx = Math.abs(qr.x - q.x);
+        flashT = t;
+        rings.push({ x: q.x, y: q.y, t0: t, life: 0.55, size: rpx * 1.1, color: '#120c1c' });
+        rings.push({ x: q.x, y: q.y, t0: t + 60, life: 0.7, size: rpx * 1.6, color: '#8f6bff' });
+        rings.push({ x: q.x, y: q.y, t0: t + 140, life: 0.8, size: rpx * 2.2, color: '#000000' });
+        addSparks(q.x, q.y, 80, 650, ['#0b0a10', '#2a2238', '#8f6bff', '#ffffff'], 1.1);
+        shake(18, 0.6);
+        cam.zoomTo = 0;
+        cam.zoomSpeed = 3;
+        tone(45, 0, 1.2, 'sine', 0.6, 22);
+        noise(0, 0.7, 0.6, 500, 0.4);
+        noise(0.05, 0.3, 0.3, 3000, 1);
+        libText.classList.add('out');
+        later(800, () => { libText.hidden = true; });
+        onRelease();
+      });
+      kick();
+    }
+
     // 演出をすべて止めて元に戻す（もう一度・選び直しのとき）
     function clear() {
       timers.forEach(clearTimeout);
@@ -582,11 +639,12 @@
       zText.hidden = true;
       winText.hidden = true;
       shaveText.hidden = true;
+      libText.hidden = true;
       weakBoost = 0;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
-    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, shave, clear, tone, noise };
+    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, shave, liberate, clear, tone, noise };
   };
 })();

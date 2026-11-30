@@ -239,7 +239,9 @@
       }
 
       scene.add(group);
-      return { body, group, depth, fall: null };
+      // 陣取りモードの黒ずみ（#27）のために、元の色を覚えておく
+      const mats = mesh.material;
+      return { body, group, depth, fall: null, mats, baseTop: mats[0].color.clone(), baseSide: mats[1].color.clone(), black: -1 };
     }
 
     function setErasers(bodies) {
@@ -247,6 +249,7 @@
       eraserViews = bodies.map(makeEraserView);
     }
 
+    const BLACK_TINT = new THREE.Color(0x1c1b22);
     const tmpQ = new THREE.Quaternion();
     const yawQ = new THREE.Quaternion();
     const UP = new THREE.Vector3(0, 1, 0);
@@ -272,6 +275,13 @@
           };
         }
         // 陣取りモードで消しカスを吸収すると大きくなる（main.js の plugin.scale）。見た目は少しずつ追いつかせる
+        // 鉛筆の黒鉛で黒ずむ（陣取りモードの plugin.black：0 真っ白 〜 1 真っ黒）
+        const bk = b.plugin.black || 0;
+        if (Math.abs(bk - v.black) > 0.004) {
+          v.black = bk;
+          v.mats[0].color.copy(v.baseTop).lerp(BLACK_TINT, bk * 0.88);
+          v.mats[1].color.copy(v.baseSide).lerp(BLACK_TINT, bk * 0.88);
+        }
         const target = b.plugin.scale || 1;
         v.scale = v.scale ? v.scale + (target - v.scale) * 0.25 : target;
         v.group.scale.setScalar(v.scale);

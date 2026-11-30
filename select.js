@@ -14,7 +14,6 @@
   const selectEl = document.getElementById('select');
   const stageEl = document.getElementById('stage');
   const turnEl = document.getElementById('turn');
-  const helpEl = document.getElementById('help');
   const startBtn = document.getElementById('start');
   const reselectBtn = document.getElementById('reselect');
 
@@ -27,7 +26,19 @@
   const p2Title = document.getElementById('p2-title');
   const p2Picker = document.querySelector('.picker.p2');
   const onlinePanel = document.getElementById('online-panel');
-  const helpJinEl = document.getElementById('help-jin');
+  // ルール説明（#27）：選択画面では選んだあそびかたのルールを出し、試合中は「ルール」ボタンで重ねて出す
+  const rulesBodies = document.querySelectorAll('#rules .rules-body');
+  const rulesOverlay = document.getElementById('rules-overlay');
+  const rulesCardBody = rulesOverlay.querySelector('.rules-card-body');
+  let playingMode = 'classic';
+  document.getElementById('rules-btn').addEventListener('click', () => {
+    const src = document.querySelector(`#rules .rules-body[data-rules="${playingMode}"]`);
+    rulesCardBody.innerHTML = src.innerHTML;
+    rulesOverlay.hidden = false;
+  });
+  const closeRules = () => { rulesOverlay.hidden = true; };
+  document.getElementById('rules-close').addEventListener('click', closeRules);
+  rulesOverlay.addEventListener('click', (evt) => { if (evt.target === rulesOverlay) closeRules(); });
 
   // あそびかた（#25）：'classic' はじき落とし / 'jintori' 陣取り（消す）
   let mode = 'classic';
@@ -135,6 +146,7 @@
       if (c === ONLINE) btn.hidden = mode === 'jintori';
     });
     modeButtons.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
+    rulesBodies.forEach((el) => { el.hidden = el.dataset.rules !== mode; });
     const isOnline = opponent === ONLINE;
     p1Title.textContent = opponent ? 'あなた' : 'プレイヤー1';
     p2Title.textContent = opponent && !isOnline ? `${opponent.name}（CPU）` : 'プレイヤー2';
@@ -154,8 +166,7 @@
     selectEl.hidden = false;
     stageEl.hidden = true;
     turnEl.hidden = true;
-    helpEl.hidden = true;
-    helpJinEl.hidden = true;
+    rulesOverlay.hidden = true;
     refresh();
   }
 
@@ -165,8 +176,7 @@
     stageEl.hidden = false;
     turnEl.hidden = false;
     const jintori = !detail && mode === 'jintori'; // オンライン対戦（detail あり）は、はじき落としだけ
-    helpEl.hidden = jintori;
-    helpJinEl.hidden = !jintori;
+    playingMode = jintori ? 'jintori' : 'classic';
     window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: detail || { picks: picks.slice(), cpu: opponent, mode } }));
   }
 
