@@ -577,14 +577,14 @@ canvas {
 .jin-hud {
   position: absolute;
   left: 50%;
-  top: 8px;
+  top: 4px;
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr minmax(120px, 1.2fr) 1fr;
   align-items: center;
-  gap: 8px;
-  width: min(520px, 94%);
-  padding: 6px 10px 10px;
+  gap: 2px 10px;
+  width: min(560px, 94%);
+  padding: 3px 12px 5px;
   border-radius: 12px;
   background: rgba(255, 250, 240, .9);
   box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
@@ -593,12 +593,14 @@ canvas {
   z-index: 1;
 }
 .jin-score { display: flex; gap: 6px; align-items: baseline; font-weight: bold; }
-.jin-score b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.jin-score b { font-size: 1.15rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .jin-score.p1 { color: var(--p1); }
 .jin-score.p2 { color: var(--p2); justify-content: flex-end; }
 .jin-left { font-weight: bold; white-space: nowrap; }
 .jin-bar {
-  grid-column: 1 / -1;
+  /* 机の上の定規を隠さないよう、得点表示は2段にまとめる（2段目：穢れ・陣地の棒・穢れ） */
+  grid-row: 2;
+  grid-column: 2;
   position: relative;
   height: 6px;
   border-radius: 3px;
@@ -642,6 +644,9 @@ canvas {
 .shave.in .shave-count { animation: win-name .4s .2s ease-out both; }
 
 /* ---- 黒ずみメーター（#27） ---- */
+.jin-hud > span:empty { display: none; }
+.jin-black.p1 { grid-row: 2; grid-column: 1; }
+.jin-black.p2 { grid-row: 2; grid-column: 3; }
 .jin-black { display: flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: bold; color: #3a3640; }
 .jin-black.p2 { justify-content: flex-end; }
 .jin-meter { position: relative; width: 70px; height: 7px; border-radius: 4px; background: #e4dccd; overflow: hidden; }
@@ -782,6 +787,13 @@ canvas {
     box-shadow: none;
   }
   .jin-score b { font-size: 1.05rem; }
+  /* せまい画面では名前と得点を2行にして、名前が途中で折れないようにする */
+  .jin-hud { grid-template-columns: 1fr minmax(90px, 1fr) 1fr; }
+  .jin-score { flex-direction: column; align-items: flex-start; gap: 0; }
+  .jin-score.p2 { align-items: flex-end; }
+  .jin-name { white-space: nowrap; }
+  .jin-left { text-align: center; }
+  .jin-meter { width: 44px; }
   .jin-meter { width: 48px; }
   /* 得点表示が机の下に来るので、ボタンは机の画面（幅×560/900 の高さ）の下の角に置く */
   .rules-btn { padding: 3px 10px; font-size: .75rem; bottom: auto; top: calc((100vw - 32px) * .6222 - 32px); }
@@ -791,5 +803,5 @@ canvas {
 
 /* はじき落としでは得点表示を出さず、黒ずみメーターだけ出す（#29） */
 .jin-hud.lite .jin-score, .jin-hud.lite .jin-bar { display: none; }
-.jin-hud.lite .jin-left { grid-column: 1 / -1; text-align: center; } /* 3本先取の勝ち数（#33） */
+.jin-hud.lite .jin-left { grid-row: 1; grid-column: 1 / -1; text-align: center; } /* 3本先取の勝ち数（#33） */
 .jin-hud.lite { padding: 6px 10px; }
