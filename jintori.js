@@ -512,9 +512,9 @@
       <span class="jin-left"></span>
       <span class="jin-score p2"><span class="jin-name"></span><b>0.0%</b></span>
       <span class="jin-bar"><i class="b1"></i><i class="b2"></i></span>
-      <span class="jin-black p1"><span class="jin-black-label">黒ずみ</span><span class="jin-meter"><i></i></span></span>
+      <span class="jin-black p1"><span class="jin-black-label">穢れ</span><span class="jin-meter"><i></i></span></span>
       <span></span>
-      <span class="jin-black p2"><span class="jin-meter"><i></i></span><span class="jin-black-label">黒ずみ</span></span>`;
+      <span class="jin-black p2"><span class="jin-meter"><i></i></span><span class="jin-black-label">穢れ</span></span>`;
     stage.append(canvas, hud);
     const hudScores = hud.querySelectorAll('.jin-score b');
     const hudNames = hud.querySelectorAll('.jin-name');
@@ -539,7 +539,7 @@
       hudBlack.forEach((el, i) => {
         el.querySelector('i').style.width = `${black[i] * 100}%`;
         el.classList.toggle('full', black[i] >= 1);
-        el.querySelector('.jin-black-label').textContent = black[i] >= 1 ? '黒滅OK！' : '黒ずみ';
+        el.querySelector('.jin-black-label').textContent = black[i] >= 1 ? '開放可能' : '穢れ';
       });
     }
 
