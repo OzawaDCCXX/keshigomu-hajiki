@@ -750,7 +750,23 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 /* 絶消に見せかけて時が止まる：文字も稲妻もその場で凍りつく */
 .zesshou.frozen * { animation-play-state: paused !important; }
 /* 音と光が戻るあいだは白黒のまま */
-.stage.purge-mono #view3d, .stage.purge-mono .fx-canvas { filter: grayscale(1) contrast(1.2); }
+.stage.purge-mono #view3d, .stage.purge-mono .fx-canvas, .stage.purge-mono .zesshou { filter: grayscale(1) contrast(1.2); }
+/* 確変：止まっていた「絶消」が、その場で1文字ずつひっくり返って金の「祓滅」になる */
+.zesshou-word .zc { display: inline-block; }
+.zesshou.promote .zesshou-word { animation: none; }
+.zesshou-word .zc.flip { animation: fever-flip .3s ease-in-out both; }
+.zesshou-word .zc.gold {
+  font-family: "Dela Gothic One", system-ui, sans-serif;
+  text-shadow: none;
+  background: linear-gradient(115deg, #b06a00 0%, #ffd84a 22%, #fffbe0 30%, #ffd84a 38%, #ff9a1f 60%, #fff3b0 72%, #ffb31f 85%, #b06a00 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: max(2px, .025em) #3a0800;
+  filter: drop-shadow(0 0 14px rgba(255, 220, 80, .95)) drop-shadow(0 0 40px rgba(255, 60, 120, .85)) drop-shadow(0 6px 0 #000);
+}
+.zesshou-word .zc.gold:not(.flip) { animation: fever-shine 1.4s linear infinite; }
 
 /* ---- 祓滅の大当たり（フィーバー）：画面いっぱいの光・回る後光・まわりの電飾・「祓滅」「PERFECT!!」 ---- */
 .fever {
@@ -846,9 +862,8 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 .fever.kakuhen .fever-lights { opacity: 1; filter: drop-shadow(0 0 6px #ffd84a); animation: fever-chase .35s steps(2) infinite, fever-hue .8s steps(6) infinite; }
 .fever.kakuhen .fever-lights.left, .fever.kakuhen .fever-lights.right { animation-name: fever-chase-v, fever-hue; }
 .fever.kakuhen .fever-flash { animation: fever-flash2 .9s ease-out both; }
-.fever-word span.flip { animation: fever-flip .3s ease-in-out both !important; }
 .fever-word span.gold { opacity: 1; filter: drop-shadow(0 0 14px rgba(255, 220, 80, .95)) drop-shadow(0 0 40px rgba(255, 60, 120, .85)) drop-shadow(0 8px 0 #000); }
-.fever-word span.gold:not(.flip) { animation: fever-shine 1.4s linear infinite !important; }
+.fever.show .fever-word span.gold { animation: fever-slam .5s cubic-bezier(.2, 1.7, .4, 1) both, fever-shine 1.4s .5s linear infinite; }
 .fever.show3 .fever-word { animation: fever-pulse .42s ease-in-out infinite alternate; }
 .fever.show3 .fever-perfect {
   animation: fever-perfect .6s cubic-bezier(.2, 1.8, .4, 1) both, fever-rainbow .8s linear infinite, fever-bob .42s .6s ease-in-out infinite alternate;
