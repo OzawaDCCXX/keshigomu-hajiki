@@ -561,7 +561,8 @@
         applyPendingSettle();
         return;
       }
-      netSend('settle', { turnNo, state: snapshot() });
+      // 陣取りでは、陣地・消しカス・大きさ・採点の材料もいっしょに送る（#31）
+      netSend('settle', { turnNo, state: snapshot(), jin: isJintori() ? jin.exportState() : null });
     }
     finishTurn();
   });
@@ -606,6 +607,7 @@
     // 動作確認用：こちらで計算した位置と、はじいた側の位置のずれ（いちばん大きいもの）
     window.__drift = Math.max(window.__drift || 0, ...pendingSettle.state.map((s, i) => Math.hypot(s.x - erasers[i].position.x, s.y - erasers[i].position.y)));
     applyState(pendingSettle.state);
+    if (pendingSettle.jin) jin.importState(pendingSettle.jin, erasers);
     pendingSettle = null;
     finishTurn();
   }
@@ -928,8 +930,7 @@
   window.addEventListener('keshigomu:start', (evt) => {
     const { picks, cpu } = evt.detail;
     online = evt.detail.online ? { local: evt.detail.online.local } : null;
-    // オンライン対戦は今のところ「はじき落とし」だけ
-    mode = !online && evt.detail.mode === 'jintori' ? 'jintori' : 'classic';
+    mode = evt.detail.mode === 'jintori' ? 'jintori' : 'classic';
     chosen = picks.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
     cpuPlayer = cpu ? 1 : -1;
     if (online) {

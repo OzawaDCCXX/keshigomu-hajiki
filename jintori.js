@@ -1073,7 +1073,81 @@
       timers.push(setTimeout(finish, GRADE_MS));
     }
 
+    // ---- オンライン対戦の位置合わせ（#31） ----
+    // はじいた側の画面の結果を正とし、打ち終わりに陣地・消しカス・大きさ・このターンの得点を相手へ送る
+    function r1(v) { return Math.round(v * 10) / 10; }
+    function exportState() {
+      // 陣地のマス目は「値:続く数」の並びに縮める（-1 は n、0 は a、1 は b）
+      const sym = { '-1': 'n', 0: 'a', 1: 'b' };
+      let runs = '';
+      let prev = owner[0];
+      let n = 0;
+      for (let i = 0; i <= TOTAL; i++) {
+        if (i < TOTAL && owner[i] === prev) { n++; continue; }
+        runs += sym[prev] + n;
+        if (i < TOTAL) { prev = owner[i]; n = 1; }
+      }
+      return {
+        owner: runs,
+        cells: cells.slice(),
+        gain: gain.slice(), gainX: gainX.map(r1), gainY: gainY.map(r1),
+        acc: acc.slice(),
+        black: black.slice(),
+        bodies: bodies.map((b) => ({ k: b.plugin.kasu || 0, w: b.plugin.wear || 0 })),
+        kasu: kasu.filter((k) => k.z > -20).map((k) => [r1(k.x), r1(k.y), k.ready ? 1 : 0, k.block ? k.block.plugin.player : -1, r1(k.len), r1(k.rad), r1(k.rot)]),
+      };
+    }
+
+    function importState(st, erasers) {
+      if (!active || !st) return;
+      // 陣地：こちらの画面と違うマスだけ直す（相手の陣地の色を塗り、まだ落書きが残っていれば消す）
+      const val = { n: -1, a: 0, b: 1 };
+      let i = 0;
+      const re = /([nab])(\d+)/g;
+      let m;
+      while ((m = re.exec(st.owner))) {
+        const v = val[m[1]];
+        const end = i + Number(m[2]);
+        for (; i < end && i < TOTAL; i++) {
+          if (owner[i] === v) continue;
+          owner[i] = v;
+          const c = i % COLS;
+          const r = (i - c) / COLS;
+          tctx.clearRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+          if (v >= 0) {
+            if (full) {
+              tctx.fillStyle = tintColor(v);
+              tctx.fillRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+            }
+            dctx.clearRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+          }
+        }
+      }
+      dirty = true;
+      cells = st.cells.slice();
+      gain = st.gain.slice();
+      gainX = st.gainX.slice();
+      gainY = st.gainY.slice();
+      acc = st.acc.slice();
+      black = st.black.slice();
+      erasers.forEach((b, j) => {
+        const s = st.bodies[j];
+        if (!s) return;
+        b.plugin.wear = s.w;
+        b.plugin.kasu = s.k;
+        setScale(b, Math.max(0.6, scaleFor(s.k) - s.w));
+        updateAir(b);
+        b.frictionAir = b.plugin.air;
+      });
+      kasu = st.kasu.map(([x, y, ready, blk, len, rad, rot]) => ({
+        x, y, vx: 0, vy: 0, z: 0, vz: 0, ready: !!ready, block: blk >= 0 ? erasers[blk] : null,
+        rot, spin: 0, len, rad,
+      }));
+      updateBlackHud();
+    }
+
     return {
+      exportState, importState,
       start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate,
       get black() { return black; },
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用

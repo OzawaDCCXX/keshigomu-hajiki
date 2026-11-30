@@ -310,6 +310,7 @@
       picks: [window.keshigomuSelect.myPick, guestPick],
       weak: [randomWeakIndex(), randomWeakIndex()],
       first: (round - 1) % 2, // 試合ごとに先手を交代
+      mode: window.keshigomuSelect.myMode, // あそびかたは部屋をつくった側のものにそろえる（#31）
     };
     send(msg);
     beginMatch(msg);
@@ -329,6 +330,7 @@
     window.keshigomuSelect.startMatch({
       picks: msg.picks,
       cpu: null,
+      mode: msg.mode || 'classic',
       online: { local, weak: msg.weak, first: msg.first },
     });
   }
