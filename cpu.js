@@ -36,14 +36,15 @@
       <rect x="39" y="43" width="9" height="4" rx="1.5" fill="#f2c48d" transform="rotate(-20 43 45)"/>
       <path d="M24 46 Q32 54 40 46Z" fill="#fff" stroke="#3a2f25" stroke-width="1.8" stroke-linejoin="round"/>
     </svg>`,
-    // さとるくん：きっちり分けた黒髪、丸めがね、自信ありげな口元
+    // さとるくん：きっちり分けた黒髪、四角い黒のサングラス、自信ありげな口元
     satoru: `<svg viewBox="0 0 64 64" aria-hidden="true">
       ${FACE_BASE}
       <path d="M13 34 Q12 13 32 13 Q52 13 51 34 Q49 24 40 21 Q30 26 18 24 Q14 28 13 34Z" fill="#23262e"/>
-      <circle cx="25" cy="38" r="6" fill="#ffffff" fill-opacity=".35" stroke="#2f5b9a" stroke-width="2"/>
-      <circle cx="39" cy="38" r="6" fill="#ffffff" fill-opacity=".35" stroke="#2f5b9a" stroke-width="2"/>
-      <path d="M31 38 L33 38" stroke="#2f5b9a" stroke-width="2"/>
-      <circle cx="25" cy="38" r="2" fill="#3a2f25"/><circle cx="39" cy="38" r="2" fill="#3a2f25"/>
+      <path d="M14 33 L50 33" stroke="#15171c" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M17 33 L30 33 L29 40 Q28 43 24 43 L21 43 Q18 43 17.5 40Z" fill="#15171c"/>
+      <path d="M34 33 L47 33 L46.5 40 Q46 43 43 43 L40 43 Q36 43 35 40Z" fill="#15171c"/>
+      <path d="M20 35 L24 35" stroke="#7d8696" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M37 35 L41 35" stroke="#7d8696" stroke-width="1.5" stroke-linecap="round"/>
       <path d="M27 48 Q33 50 38 46" stroke="#3a2f25" stroke-width="2" fill="none" stroke-linecap="round"/>
     </svg>`,
   };
@@ -60,12 +61,12 @@
       desc: '小学2年生。元気いっぱいだけど、ねらいはけっこう大ざっぱ。',
       aimSigma: 6 * DEG, timeSigma: 110, search: false, pickTop: 1, zesshouRate: 0,
       lines: {
-        start: ['よろしくね！ いっしょにあそぼ！'],
-        think: ['どこにしようかな〜', 'えーっと…あっち！'],
-        shot: ['えいっ！', 'それーっ！'],
-        win: ['やったー！ かっちゃった！'],
-        lose: ['うぅ…もう1回やろ！'],
-        draw: ['あれれ？ どっちもおちちゃった！'],
+        start: ['ひゅーひょいだよ'],
+        think: ['ひゅーひょいだよ'],
+        shot: ['ひゅーひょいだよ'],
+        win: ['センスねぇー'],
+        lose: ['センスねぇー'],
+        draw: ['センスねぇー'],
       },
     },
     {
@@ -73,13 +74,13 @@
       desc: '小学4年生。負けずぎらいのスポーツ少年。机のふちに追いこむのがうまい。',
       aimSigma: 2.2 * DEG, timeSigma: 40, search: true, pickTop: 3, zesshouRate: 0.3,
       lines: {
-        start: ['手かげんしないからな！'],
-        think: ['ここをねらえば…', 'ふちまで追いこんでやる！'],
-        shot: ['いけっ！', 'くらえっ！'],
-        zesshou: ['見えた、弱点！ フルパワーだ！'],
-        win: ['へへっ、オレの勝ち！'],
-        lose: ['くっそー！ 次は負けねー！'],
-        draw: ['引き分けかよ〜！'],
+        start: ['この戦いには意味がある意義もね'],
+        think: ['この戦いには意味がある意義もね'],
+        shot: ['弱者生存それがあるべき社会の姿さ'],
+        zesshou: ['この戦いには意味がある意義もね'],
+        win: ['弱者生存それがあるべき社会の姿さ'],
+        lose: ['弱者生存それがあるべき社会の姿さ'],
+        draw: ['この戦いには意味がある意義もね'],
       },
     },
     {
@@ -87,13 +88,13 @@
       desc: '小学6年生。消しゴムはじき研究家。弱点をねらう「絶消」が得意。',
       aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85,
       lines: {
-        start: ['きみの消しゴムの弱点、もう見えてるよ。'],
-        think: ['角度は…こうだね。', 'パワーと回転、計算中。'],
-        shot: ['計算どおり。'],
-        zesshou: ['弱点、いただくよ。', 'パワー最大で…ここだ。'],
-        win: ['データどおりの結果だね。'],
-        lose: ['…いい勝負だった。次は負けないよ。'],
-        draw: ['引き分けか。計算をやり直そう。'],
+        start: ['僕最強だから'],
+        think: ['なんでそんなに弱いのか意味わからん'],
+        shot: ['僕最強だから'],
+        zesshou: ['僕最強だから'],
+        win: ['なんでそんなに弱いのか意味わからん'],
+        lose: ['僕最強だから'],
+        draw: ['僕最強だから'],
       },
     },
   ];
