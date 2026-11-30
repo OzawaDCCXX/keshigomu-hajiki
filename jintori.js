@@ -242,12 +242,75 @@
       },
     ];
 
+    // ---- 本が進むほど大人っぽくなる文字（#36）----
+    // 1本目は小学生の落書きだけ。2本目から中学・高校っぽい式やことばが混ざり、
+    // 3本目からは物理の方程式や、ちょっと大人のことばが増えていく
+    const CELL_W = DESK.w / 6; // 落書きのマス1つの幅。はみ出す式は小さく書いてとなりと重ならないようにする
+    function lines(arr, size, step) {
+      return (g, r, x, y) => {
+        g.font = `bold ${size * TEX}px "Hiragino Maru Gothic ProN", "Yu Gothic", "Hiragino Sans", system-ui, sans-serif`;
+        const w = Math.max(...arr.map((s) => g.measureText(s).width)) / TEX;
+        const k = Math.min(1, (CELL_W - 14) / w);
+        arr.forEach((s, i) => write(g, r, s, x, y + i * step * k, size * k, (r() - 0.5) * 0.06));
+      };
+    }
+    // 長い文は10文字くらいずつで折り返す
+    function prose(text, size = 13) {
+      const out = [];
+      let cur = '';
+      const chars = [...text];
+      chars.forEach((ch, i) => {
+        cur += ch;
+        // 句読点や閉じかっこが行の頭に来ないように、次の文字がそれなら折り返さない
+        if (cur.length >= 10 && !'、。…」！？'.includes(chars[i + 1] || '')) { out.push(cur); cur = ''; }
+      });
+      if (cur) out.push(cur);
+      return lines(out, size, size + 5);
+    }
+    const MID_TEXT = [
+      lines(['E＝mc²'], 24, 0),
+      lines(['F＝ma', 'p＝mv'], 20, 26),
+      lines(['sin²θ＋cos²θ＝1'], 17, 0),
+      lines(['(x＋1)²', '＝x²＋2x＋1'], 16, 22),
+      lines(['a²＋b²＝c²'], 20, 0),
+      prose('空にある星をひとつ欲しいと思いませんか？', 14),
+    ];
+    const ADULT_TEXT = [
+      lines(['∇・E＝ρ/ε₀', '∇・B＝0', '∇×E＝－∂B/∂t', '∇×B＝μ₀J＋μ₀ε₀∂E/∂t'], 12, 17), // マクスウェル方程式
+      lines(['iħ ∂ψ/∂t＝Ĥψ'], 18, 0),                     // シュレーディンガー方程式
+      lines(['Gμν＋Λgμν', '＝(8πG/c⁴)Tμν'], 15, 20),      // アインシュタイン方程式
+      (g, r, x, y) => { // オイラーの等式（iπ は右上に小さく）
+        write(g, r, 'e', x, y, 22);
+        write(g, r, 'iπ', x + 13, y - 9, 12);
+        write(g, r, '＋1＝0', x + 30, y, 20);
+      },
+      lines(['S＝k log W'], 19, 0),                          // ボルツマンの式
+      lines(['ΔxΔp ≧ ħ/2'], 18, 0),                          // 不確定性原理
+      prose('心臓の音がうるさくて、もう、花火の音は聞こえない'),
+      prose('「待ってる」なんて言わなければよかった。言ってしまったから、約束が生まれてしまったから…', 12),
+      prose('一昨日と昨日と今日だけじゃありません。初めて逢ったときから、ずっと、あなたのことが好きです。', 12),
+    ];
+    // 文字の落書きを置きかえる割合と、置きかえ先（中学・高校 / 大人）の割合
+    function textLevel(round) {
+      if (round <= 1) return { swap: 0, adult: 0 };
+      if (round === 2) return { swap: 0.6, adult: 0.25 };
+      if (round === 3) return { swap: 0.85, adult: 0.6 };
+      return { swap: 1, adult: 0.85 };
+    }
+    let round = 1;
+
     function drawDoodles() {
       const g = dctx;
       const W = doodle.width;
       const H = doodle.height;
       g.clearRect(0, 0, W, H);
-      const rnd = seeded(20261130);
+      const rnd = seeded(20261130 + (round - 1) * 7919); // オンラインでも同じ本なら同じ落書き
+      const lv = textLevel(round);
+      const bags = { mid: [], adult: [] };
+      const pick = (k, pool) => {
+        if (!bags[k].length) bags[k] = pool.map((_, i) => i).sort(() => rnd() - 0.5);
+        return pool[bags[k].pop()];
+      };
       // 机全体のうすい鉛筆のよごれ（ここも消すときれいになる）
       g.fillStyle = 'rgba(60,60,72,0.3)';
       g.fillRect(0, 0, W, H);
@@ -274,8 +337,14 @@
           const y = (row + 0.5) * (DESK.h / rows) + (rnd() - 0.5) * 30;
           if (!bag.length) bag = DOODLES.map((_, i) => i).sort(() => rnd() - 0.5);
           const idx = bag.pop();
-          const fn = DOODLES[idx];
+          let fn = DOODLES[idx];
           const isText = [0, 1, 2, 11, 12].includes(idx); // 文字は左上から書くので、少し左上へずらす
+          if (isText && rnd() < lv.swap) {
+            // 大人っぽい文字はマスの左はしから書く（幅はマスにおさまるよう lines が縮める）
+            const f = rnd() < lv.adult ? pick('adult', ADULT_TEXT) : pick('mid', MID_TEXT);
+            f(g, rnd, col * CELL_W + 7, y - 26);
+            continue;
+          }
           fn(g, rnd, isText ? x - 50 : x, isText ? y - 26 : y);
         }
       }
@@ -804,6 +873,7 @@
       engine.timing.timeScale = 1;
       timers.forEach(clearTimeout);
       timers = [];
+      round = opts.round || 1;
       drawDoodles();
       tctx.clearRect(0, 0, tint.width, tint.height);
       dirty = true;

@@ -104,6 +104,7 @@
   // はじき落としは3本先取（#33）。穢れは次の本へ引き継ぐ
   const SERIES_WIN = 3;
   let wins = [0, 0];
+  let round = 1; // 3本先取の何本目か（落書きの文字が大人っぽくなる #36）
   let lastLoser = 0;
   let mode = 'classic';  // あそびかた：'classic' はじき落とし / 'jintori' 陣取り（消す）（#25）
 
@@ -191,7 +192,7 @@
     view.setErasers(erasers);
     erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
     // 落書きと黒ずみ・黒滅は、はじき落としにも入れる（#29）。陣取りの決まりは陣取りだけ
-    jin.start(erasers, { full: isJintori(), black: carried });
+    jin.start(erasers, { full: isJintori(), black: carried, round });
     if (!isJintori()) jin.setSeries(`${wins[0]} - ${wins[1]}（${SERIES_WIN}本先取）`);
     turn = null;
     turnNo = 0;
@@ -940,6 +941,7 @@
       return;
     }
     if (!next) wins = [0, 0];
+    round = next ? round + 1 : 1;
     retryBtn.textContent = 'もう一度';
     resetGame({ keepBlack: next, first: next ? lastLoser : 0 }); // 次の本は負けた側から
   });
@@ -980,6 +982,7 @@
     }
     const next = !!evt.detail.next; // オンライン対戦の3本先取の続き
     if (!next) wins = [0, 0];
+    round = next ? round + 1 : 1;
     retryBtn.textContent = 'もう一度';
     resetGame(online ? { weak: evt.detail.online.weak, first: evt.detail.online.first, keepBlack: next } : {});
   });
@@ -1344,6 +1347,7 @@
     get online() { return online; },
     get turnNo() { return turnNo; },
     get mode() { return mode; },
+    get round() { return round; },
     jin,
     snapshot,
     runner,
