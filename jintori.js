@@ -903,6 +903,7 @@
 
     function stop() {
       active = false;
+      perfectAnim = null;
       inkAnim = null;
       ink.visible = false;
       full = false;
@@ -1028,8 +1029,12 @@
       setFences(false);
       dirty = true;
     }
+    // 消えたふたりの穢れは、祓滅を放った側の得点になる（陣取り。穢れ満タン＝BLACK_FULL マス分）
     function purge(attacker, target) {
+      const bonus = full ? Math.round((black[0] + black[1]) * BLACK_FULL) : 0;
       wipeWorld();
+      cells[attacker.plugin.player] = bonus;
+      lastBonus = { player: attacker.plugin.player, pct: pct(bonus) };
       bodies.forEach((b) => {
         b.plugin.kasu = 0;
         if (b === attacker) b.plugin.shrink = (b.plugin.shrink || 1) * PURGE_SHRINK;
@@ -1039,6 +1044,142 @@
       updateHud();
       updateBlackHud();
     }
+    let lastBonus = null;
+
+    // ---- 祓滅のあとの先生の大褒め：机いっぱいの花丸と「PERFECT!」のハンコ ----
+    const PERFECT_MS = 3300;
+    let perfectAnim = null;
+    function perfect(done) {
+      const b = lastBonus || { player: 0, pct: 0 };
+      const c = view.project(DESK.x, DESK.y, 0);
+      const R = 120;
+      perfectAnim = {
+        t0: performance.now(), c, R, path: hanamaruPath(c, R), bonus: b, done,
+        from: shown.slice(), thumped: false, ticks: 0,
+      };
+      fx.tone(880, 0.3, 0.6, 'triangle', 0.06);
+      fx.noise(0.3, 0.7, 0.14, 5000, 2);
+      requestAnimationFrame(drawPerfect);
+    }
+    function drawPerfectStamp(x, y, k) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.12);
+      const s = 1 + (1 - k) * 1.6;
+      ctx.scale(s, s);
+      ctx.globalAlpha = Math.min(1, k * 1.5) * 0.95;
+      ctx.strokeStyle = PEN_RED;
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(-128, -44, 256, 88, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-120, -36, 240, 72, 10);
+      ctx.stroke();
+      ctx.fillStyle = PEN_RED;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 44px system-ui, sans-serif';
+      ctx.fillText('PERFECT!', 0, -6);
+      ctx.font = 'bold 13px "Hiragino Maru Gothic ProN", "Yu Gothic", system-ui, sans-serif';
+      ctx.fillText('たいへん よく できました', 0, 26);
+      ctx.restore();
+    }
+    function drawPerfect(now) {
+      const g = perfectAnim;
+      if (!g) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      const t = now - g.t0;
+      const fade = t > PERFECT_MS - 300 ? Math.max(0, (PERFECT_MS - t) / 300) : 1;
+      // 机いっぱいの花丸（二重になぞる）
+      const drawK = Math.max(0, Math.min(1, (t - 300) / 800));
+      const n = Math.floor(g.path.length * drawK);
+      if (n > 1) {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.strokeStyle = PEN_RED;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        [[7, 0], [3, 5]].forEach(([w, off]) => {
+          ctx.lineWidth = w;
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            const q = g.path[i];
+            if (i) ctx.lineTo(q.x + off, q.y - off);
+            else ctx.moveTo(q.x + off, q.y - off);
+          }
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+      // PERFECT! のハンコ（ドン！）
+      if (t > 1250) {
+        const k = ease((t - 1250) / 180);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        drawPerfectStamp(g.c.x, g.c.y, k);
+        ctx.restore();
+        if (!g.thumped) {
+          g.thumped = true;
+          fx.noise(0, 0.18, 0.6, 260, 0.7);
+          fx.tone(90, 0, 0.3, 'sine', 0.5, 45);
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => fx.tone(f, 0.08 + i * 0.09, 0.4, 'triangle', 0.16));
+        }
+      }
+      // 消えた穢れがぜんぶ自分の得点に（陣取り）
+      const b = g.bonus;
+      if (full && b.pct > 0 && t > 1500) {
+        const up = ease((t - 1500) / 1000);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.font = 'bold 26px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 6;
+        ctx.lineJoin = 'round';
+        const txt = `穢れ → ${PLAYERS[b.player].name} +${(b.pct * up).toFixed(1)}%`;
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+        ctx.strokeText(txt, g.c.x, g.c.y - g.R - 8);
+        ctx.fillStyle = PLAYERS[b.player].color;
+        ctx.fillText(txt, g.c.x, g.c.y - g.R - 8);
+        ctx.restore();
+        shown = [0, 1].map((p) => (p === b.player ? b.pct * up : g.from[p]));
+        updateHud();
+        const tick = Math.floor(up * 10);
+        if (tick > g.ticks && up < 1) {
+          g.ticks = tick;
+          fx.tone(700 + tick * 80, 0, 0.05, 'square', 0.04);
+        }
+      }
+      // 先生の手：花丸をなぞって帰っていく
+      let tip;
+      let alpha = 1;
+      if (t < 300) {
+        const k = ease(t / 300);
+        tip = { x: WIDTH + 120 + (g.path[0].x - WIDTH - 120) * k, y: -60 + (g.path[0].y + 60) * k };
+      } else if (t < 1150) {
+        tip = g.path[Math.max(0, n - 1)];
+      } else {
+        const k = ease((t - 1250) / 500);
+        const end = g.path[g.path.length - 1];
+        tip = { x: end.x + (WIDTH + 160 - end.x) * k, y: end.y + (-80 - end.y) * k };
+        alpha = 1 - Math.max(0, k - 0.6) / 0.4;
+      }
+      if (t < 1900) drawTeacherHand(tip.x, tip.y, alpha);
+      if (t < PERFECT_MS) requestAnimationFrame(drawPerfect);
+      else {
+        perfectAnim = null;
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        shown = [pct(cells[0]), pct(cells[1])];
+        updateHud();
+        g.done();
+      }
+    }
+
     function canPurge(targetPlayer) {
       return active && black[targetPlayer] >= 1;
     }
@@ -1387,7 +1528,7 @@
 
     return {
       exportState, importState,
-      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate, canPurge, purge,
+      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate, canPurge, purge, perfect,
       get purged() { return purged; },
       get black() { return black; },
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用

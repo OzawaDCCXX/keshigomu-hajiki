@@ -736,6 +736,8 @@ canvas {
 /* 闇が明けても、まわりの世界は暗いまま。時が動き出すと少しずつ戻る */
 body { transition: background-color 1.8s ease, color 1.8s ease; }
 body.purge-world { background-color: #000; color: #2a2a2a; }
+body.purge-return { transition-duration: .5s; }
+body.purge-return .turn, body.purge-return .cpu-talk { transition-duration: .5s; }
 body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; transition: opacity 1.8s; }
 /* 光も音も消えた闇（画面全体） */
 .purge-void {

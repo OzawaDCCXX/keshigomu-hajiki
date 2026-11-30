@@ -519,12 +519,16 @@
       },
       onRelease: () => {
         if (id !== matchId) return;
-        Body.setVelocity(target, Vector.mult(dir, PURGE_PUSH));
-        const cross = dir.x * attacker.velocity.y - dir.y * attacker.velocity.x;
-        Body.setAngularVelocity(target, (cross < 0 ? -1 : 1) * 0.15);
-        Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
-        Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
-        runner.enabled = true;
+        // 音と光が戻ったら、先生の大褒め（PERFECT!）を見せてから時が動き出す
+        jin.perfect(() => {
+          if (id !== matchId) return;
+          Body.setVelocity(target, Vector.mult(dir, PURGE_PUSH));
+          const cross = dir.x * attacker.velocity.y - dir.y * attacker.velocity.x;
+          Body.setAngularVelocity(target, (cross < 0 ? -1 : 1) * 0.15);
+          Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
+          Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
+          runner.enabled = true;
+        });
       },
     });
   }

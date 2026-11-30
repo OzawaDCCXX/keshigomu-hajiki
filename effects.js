@@ -702,15 +702,40 @@
             purgeText.classList.add('in');
           });
           later(PURGE_DAWN, () => { voidEl.hidden = true; voidEl.classList.remove('dawn'); });
+          later(PURGE_DAWN + PURGE_HOLD - 380, () => {
+            // 4) 失われた音と光が、ひと息に戻ってくる。吸いこむような上がり音のあと…
+            tone(120, 0, 0.42, 'sawtooth', 0.12, 1400);
+            noise(0, 0.4, 0.18, 2500, 0.6);
+          });
           later(PURGE_DAWN + PURGE_HOLD, () => {
-            // 4) 世界が戻り、時が動き出す
+            // …白い閃光とともに、世界の色と音が爆発するように戻る
+            const t = performance.now();
+            const c = view.project(WIDTH / 2, HEIGHT / 2, 0);
             purgeText.classList.add('out');
             later(1200, () => { purgeText.hidden = true; });
             stage.classList.remove('purging');
+            document.body.classList.add('purge-return');
             document.body.classList.remove('purge-world');
-            voidAnim = { t0: performance.now(), ms: 1800, from: 1, to: 0 };
-            noise(0, 0.5, 0.25, 900, 0.6);
-            tone(70, 0, 0.8, 'sine', 0.3, 40);
+            later(1500, () => document.body.classList.remove('purge-return'));
+            voidAnim = { t0: t, ms: 650, from: 1, to: 0 };
+            flashT = t;
+            ['#ffffff', '#ffd84a', '#ff6fae', '#6fd3ff', '#9bff8a'].forEach((col, i) => {
+              rings.push({ x: c.x, y: c.y, t0: t + i * 70, life: 0.8 + i * 0.1, size: 260 + i * 120, color: col });
+            });
+            addSparks(c.x, c.y, 160, 900, ['#ffffff', '#ffd84a', '#ff6fae', '#6fd3ff', '#9bff8a', '#c49bff'], 1.4);
+            addConfetti(c.x, c.y, 0, -520, 520, 120);
+            addConfetti(30, HEIGHT - 20, 420, -560, 160, 60);
+            addConfetti(WIDTH - 30, HEIGHT - 20, -420, -560, 160, 60);
+            shake(16, 0.8);
+            // 大きな和音（ド・ミ・ソ・ド）と、シンバルのような「シャーン」
+            [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+              tone(f, i * 0.02, 1.8, i % 2 ? 'sine' : 'triangle', 0.09);
+            });
+            tone(65.4, 0, 1.6, 'sine', 0.5, 50);
+            noise(0, 1.4, 0.35, 6000, 0.5);
+            noise(0, 0.3, 0.5, 1200, 0.8);
+            for (let i = 0; i < 10; i++) tone(1800 + Math.random() * 2600, 0.25 + i * 0.08, 0.2, 'sine', 0.04);
+            kick();
             onRelease();
           });
         });
@@ -734,7 +759,7 @@
       purgeText.hidden = true;
       voidEl.hidden = true;
       stage.classList.remove('timestop', 'purging');
-      document.body.classList.remove('purge-world');
+      document.body.classList.remove('purge-world', 'purge-return');
       voidAnim = null;
       view.setVoid(0);
       if (audio && audio.state === 'suspended') audio.resume();
