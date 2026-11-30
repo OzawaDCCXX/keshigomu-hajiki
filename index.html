@@ -9,22 +9,42 @@
 <body>
   <header>
     <h1>消しゴムはじき</h1>
-    <p id="turn" class="turn">プレイヤー1の番</p>
+    <p id="turn" class="turn" hidden>プレイヤー1の番</p>
   </header>
 
-  <main id="stage" class="stage">
+  <section id="select" class="select" hidden>
+    <h2>消しゴムを選ぼう</h2>
+    <div class="pickers">
+      <div class="picker p1" data-player="0">
+        <h3>プレイヤー1</h3>
+        <div class="choices"></div>
+      </div>
+      <div class="picker p2" data-player="1">
+        <h3>プレイヤー2</h3>
+        <div class="choices"></div>
+      </div>
+    </div>
+    <button id="start" class="start" type="button">対戦スタート</button>
+  </section>
+
+  <main id="stage" class="stage" hidden>
     <canvas id="game"></canvas>
 
     <div id="result" class="result" hidden>
       <p id="result-text" class="result-text"></p>
-      <button id="retry" type="button">もう一度</button>
+      <div class="result-buttons">
+        <button id="retry" type="button">もう一度</button>
+        <button id="reselect" type="button">消しゴムを選び直す</button>
+      </div>
     </div>
   </main>
 
-  <p class="help">自分の消しゴムを押したまま後ろへ引っぱり、はなすと引いた向きと反対に飛びます。相手を机から落としたら勝ちです。</p>
+  <p id="help" class="help" hidden>自分の消しゴムを押したまま後ろへ引っぱり、はなすと引いた向きと反対に飛びます。相手を机から落としたら勝ちです。</p>
 
   <!-- Matter.js（物理演算ライブラリ）をCDNから読み込む。バージョンは固定 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.20.0/matter.min.js"></script>
+  <script src="erasers.js"></script>
   <script src="main.js"></script>
+  <script src="select.js"></script>
 </body>
 </html>

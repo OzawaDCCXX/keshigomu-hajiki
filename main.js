@@ -1,5 +1,6 @@
-// 消しゴムはじき（最初の版）
+// 消しゴムはじき
 // 真上から見た机の上で消しゴムをはじき合い、相手を机の外に落としたら勝ち。
+// 消しゴムの種類は erasers.js、選択画面は select.js にある。
 
 (() => {
   'use strict';
@@ -16,8 +17,8 @@
   const DESK_BOTTOM = DESK.y + DESK.h / 2;
 
   // ---- 消しゴム ----
-  const ERASER_W = 74;
-  const ERASER_H = 38;
+  // 種類ごとの大きさ・重さなどは erasers.js の ERASER_TYPES で決める
+  const TYPES = window.ERASER_TYPES;
   const PLAYERS = [
     { name: 'プレイヤー1', color: '#e05a47', start: { x: DESK_LEFT + 150, y: DESK.y } },
     { name: 'プレイヤー2', color: '#3f7fd1', start: { x: DESK_RIGHT - 150, y: DESK.y } },
@@ -72,22 +73,25 @@
   // ---- ゲームの状態 ----
   let erasers = [];      // [プレイヤー1の消しゴム, プレイヤー2の消しゴム]
   let current = 0;       // 手番（0 = プレイヤー1, 1 = プレイヤー2）
-  let phase = 'aim';     // 'aim' 狙っている / 'moving' 動いている / 'over' 決着
+  let phase = 'select';  // 'select' 消しゴム選び / 'aim' 狙っている / 'moving' 動いている / 'over' 決着
+  let chosen = [TYPES[0], TYPES[0]]; // 各プレイヤーが選んだ消しゴムの種類
   let drag = null;       // ドラッグ中の情報 { pointerId, point }
   let stillFrames = 0;   // 連続して止まっているフレーム数
 
   function makeEraser(i) {
     const p = PLAYERS[i];
-    const body = Bodies.rectangle(p.start.x, p.start.y, ERASER_W, ERASER_H, {
-      chamfer: { radius: 7 },      // 角を少し丸める
-      density: 0.004,              // 重さ
+    const t = chosen[i];
+    const body = Bodies.rectangle(p.start.x, p.start.y, t.w, t.h, {
+      chamfer: { radius: t.chamfer }, // 角を少し丸める
+      density: t.density,             // 重さ
       friction: 0.2,
-      frictionAir: 0.045,          // 机との摩擦の代わり。これで自然に減速する
-      restitution: 0.35,           // 跳ね返り
+      frictionAir: t.frictionAir,     // 机との摩擦の代わり。これで自然に減速する
+      restitution: t.restitution,     // 跳ね返り
       render: { fillStyle: p.color, strokeStyle: '#ffffff', lineWidth: 3 },
       label: `eraser-${i}`,
     });
     body.plugin.player = i;
+    body.plugin.type = t;
     body.plugin.fallen = false;
     return body;
   }
@@ -131,10 +135,12 @@
   }
 
   // 指でも押しやすいよう、消しゴム本体より少し広い範囲（目印の輪）でつかめる
-  const GRAB_RADIUS = ERASER_W * 0.75;
+  function grabRadius(body) {
+    return Math.max(body.plugin.type.w * 0.6, 48);
+  }
   function canGrab(body, point) {
     return Query.point([body], point).length > 0
-      || Vector.magnitude(Vector.sub(body.position, point)) <= GRAB_RADIUS;
+      || Vector.magnitude(Vector.sub(body.position, point)) <= grabRadius(body);
   }
 
   canvas.addEventListener('pointerdown', (evt) => {
@@ -245,6 +251,19 @@
 
   retryBtn.addEventListener('click', resetGame);
 
+  // 選択画面（select.js）で「対戦スタート」が押されたら、選んだ消しゴムで始める
+  window.addEventListener('keshigomu:start', (evt) => {
+    chosen = evt.detail.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
+    resetGame();
+  });
+
+  // 「消しゴムを選び直す」で選択画面に戻るとき
+  window.addEventListener('keshigomu:select', () => {
+    phase = 'select';
+    drag = null;
+    resultEl.hidden = true;
+  });
+
   // ---- 追加の描画（ラベル・手番の目印・矢印） ----
   Events.on(render, 'afterRender', () => {
     const ctx = render.context;
@@ -258,7 +277,7 @@
       ctx.lineWidth = 3;
       ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t);
       ctx.beginPath();
-      ctx.arc(b.position.x, b.position.y, GRAB_RADIUS, 0, Math.PI * 2);
+      ctx.arc(b.position.x, b.position.y, grabRadius(b), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -298,11 +317,12 @@
       }
     }
 
-    // 消しゴムの上に「1」「2」を書く
+    // 消しゴムの模様と「1」「2」を書く
     erasers.forEach((b, i) => {
       ctx.save();
       ctx.translate(b.position.x, b.position.y);
       ctx.rotate(b.angle);
+      window.drawEraserDeco(ctx, b.plugin.type, b.plugin.fallen ? 0.45 : 1);
       ctx.globalAlpha = b.plugin.fallen ? 0.5 : 1;
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 20px system-ui, sans-serif';
@@ -334,8 +354,7 @@
     ctx.restore();
   }
 
-  // ---- 起動 ----
-  resetGame();
+  // ---- 起動（消しゴムを選ぶと resetGame で試合が始まる） ----
   Render.run(render);
   Runner.run(Runner.create(), engine);
 
