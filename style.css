@@ -220,3 +220,146 @@ canvas {
   cursor: pointer;
 }
 .start:hover { background: #5a4836; }
+
+/* ---- 演出（effects.js）---- */
+/* 演出用のキャンバス。操作のじゃまをしないよう、クリックは下へ通す */
+.fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+  z-index: 2;
+}
+.result { z-index: 3; }
+
+/* 勝ったとき：演出が見えるよう暗くしすぎず、結果とボタンは下に寄せる */
+.result.celebrate {
+  justify-content: flex-end;
+  padding-bottom: 6%;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, .55));
+  animation: result-in .4s ease-out;
+}
+@keyframes result-in { from { opacity: 0; transform: translateY(16px); } }
+
+/* 「絶消」の文字 */
+.zesshou {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+}
+.zesshou-word {
+  position: relative;
+  font-family: "Potta One", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  font-size: clamp(4rem, 19vw, 11rem);
+  line-height: 1;
+  letter-spacing: .04em;
+  color: #e8001c;
+  -webkit-text-stroke: 3px #000;
+  text-shadow:
+    6px 6px 0 #000,
+    0 0 18px rgba(255, 0, 30, .9),
+    0 0 46px rgba(255, 0, 30, .6);
+  transform: rotate(-6deg) skewX(-8deg);
+}
+/* 文字の後ろを横切る、赤黒い筆の払い */
+.zesshou-slash {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 50%;
+  height: clamp(2.6rem, 11vw, 6.2rem);
+  margin-top: calc(clamp(2.6rem, 11vw, 6.2rem) / -2);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 12%, #5a0008 50%, #000 88%, rgba(0, 0, 0, 0));
+  clip-path: polygon(0 42%, 6% 20%, 30% 8%, 62% 14%, 96% 0, 100% 30%, 92% 70%, 70% 88%, 40% 100%, 8% 84%);
+  transform: rotate(-6deg) scaleX(0);
+  transform-origin: left center;
+}
+.zesshou.in .zesshou-word { animation: z-word .9s cubic-bezier(.2, 1.6, .4, 1) both, z-shake .12s 0.2s 6 linear; }
+.zesshou.in .zesshou-slash { animation: z-slash .25s .08s ease-out both; }
+.zesshou.out .zesshou-word { animation: z-word-out .6s ease-in both; }
+.zesshou.out .zesshou-slash { animation: z-slash-out .4s ease-in both; }
+@keyframes z-word {
+  0%   { opacity: 0; transform: rotate(-6deg) skewX(-8deg) scale(2.8); filter: blur(8px); }
+  18%  { opacity: 1; transform: rotate(-6deg) skewX(-8deg) scale(.92); filter: blur(0); }
+  30%  { transform: rotate(-6deg) skewX(-8deg) scale(1.06); }
+  100% { opacity: 1; transform: rotate(-6deg) skewX(-8deg) scale(1); }
+}
+@keyframes z-shake {
+  0%, 100% { translate: 0 0; }
+  25% { translate: -5px 3px; }
+  50% { translate: 4px -3px; }
+  75% { translate: -3px -2px; }
+}
+@keyframes z-word-out {
+  0%   { opacity: 1; transform: rotate(-6deg) skewX(-8deg) scale(1); }
+  100% { opacity: 0; transform: rotate(-6deg) skewX(-8deg) scale(1.5); filter: blur(6px); }
+}
+@keyframes z-slash { to { transform: rotate(-6deg) scaleX(1); } }
+@keyframes z-slash-out { from { transform: rotate(-6deg) scaleX(1); opacity: 1; } to { transform: rotate(-6deg) scaleX(1); opacity: 0; } }
+
+/* 勝ったときの「WIN!」 */
+.win {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 14%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  z-index: 4;
+  --win-color: #ffd23f;
+}
+.win-word {
+  font-family: system-ui, sans-serif;
+  font-weight: 900;
+  font-size: clamp(3.4rem, 15vw, 8.5rem);
+  line-height: 1;
+  letter-spacing: .06em;
+  color: #fff3a0;
+  background: linear-gradient(#fffbe0, #ffd23f 55%, #ff9f1a);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 3px #6b3a00;
+  filter: drop-shadow(0 4px 0 #6b3a00) drop-shadow(0 0 18px rgba(255, 220, 80, .9));
+}
+.win-name {
+  margin-top: 6px;
+  padding: 4px 18px;
+  border-radius: 999px;
+  font-weight: bold;
+  font-size: clamp(1rem, 3.6vw, 1.6rem);
+  color: #fff;
+  background: var(--win-color);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .35);
+}
+.win.in .win-word { animation: win-pop .9s cubic-bezier(.2, 1.8, .4, 1) both, win-bob 1.6s .9s ease-in-out infinite; }
+.win.in .win-name { animation: win-name .5s .35s ease-out both; }
+@keyframes win-pop {
+  0%   { opacity: 0; transform: scale(.2) rotate(-12deg); }
+  60%  { opacity: 1; transform: scale(1.18) rotate(4deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes win-bob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-8px) scale(1.04); }
+}
+@keyframes win-name { from { opacity: 0; transform: translateY(12px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .zesshou.in .zesshou-word, .win.in .win-word { animation-duration: .01s; animation-iteration-count: 1; }
+}
+
+/* 勝ったときの結果の文字は、木目の上でも読めるよう黒いふちを付ける */
+.result.celebrate .result-text {
+  text-shadow:
+    -2px -2px 0 #1a0f08, 2px -2px 0 #1a0f08, -2px 2px 0 #1a0f08, 2px 2px 0 #1a0f08,
+    0 0 3px #1a0f08, 0 3px 10px rgba(0, 0, 0, .7);
+}
