@@ -825,6 +825,8 @@
 
     function stop() {
       active = false;
+      inkAnim = null;
+      ink.visible = false;
       full = false;
       bodies = [];
       sheet.visible = false;
@@ -964,6 +966,7 @@
         freezeMs: LIB_FREEZE,
         onRelease: () => {
           eraseCircle(at.x, at.y, LIB_ERASE_R, player);
+          inkAnim = { t0: performance.now(), x: at.x, y: at.y, R: LIB_ERASE_R }; // 穢れが広がってから晴れる
           black[player] = 0; // 黒を出しきって真っ白に戻る
           updateAir(me);
           const d = Vector.magnitude(Vector.sub(them.position, at));
@@ -1002,6 +1005,65 @@
         },
       });
     }
+
+    // ---- 黒滅の穢れのしみ（#32）：放った瞬間に墨のように広がり、晴れると消えた跡が出る ----
+    const inkTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 512;
+      const g = c.getContext('2d');
+      const rnd = seeded(4242);
+      g.translate(256, 256);
+      const blob = (x, y, r, a) => {
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(12,8,18,${a})`);
+        gr.addColorStop(0.7, `rgba(20,12,32,${a * 0.9})`);
+        gr.addColorStop(1, 'rgba(20,12,32,0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+      };
+      blob(0, 0, 190, 0.95);
+      // ふちのギザギザと飛び散ったしぶき
+      for (let i = 0; i < 60; i++) {
+        const a = rnd() * Math.PI * 2;
+        const d = 150 + rnd() * 70;
+        blob(Math.cos(a) * d, Math.sin(a) * d, 14 + rnd() * 38, 0.9);
+      }
+      for (let i = 0; i < 40; i++) {
+        const a = rnd() * Math.PI * 2;
+        const d = 215 + rnd() * 35;
+        blob(Math.cos(a) * d, Math.sin(a) * d, 3 + rnd() * 8, 0.85);
+      }
+      return new THREE.CanvasTexture(c);
+    })();
+    const ink = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: inkTex, transparent: true, depthWrite: false, opacity: 0 }),
+    );
+    ink.rotation.x = -Math.PI / 2;
+    ink.renderOrder = 3;
+    ink.visible = false;
+    view.scene.add(ink);
+    let inkAnim = null; // { t0, x, y, R }
+    view.addFrameHook((now) => {
+      if (!inkAnim) return;
+      const t = now - inkAnim.t0;
+      const SPREAD = 260;
+      const HOLD = 420;
+      const FADE = 900;
+      if (t > SPREAD + HOLD + FADE) {
+        inkAnim = null;
+        ink.visible = false;
+        return;
+      }
+      const grow = Math.min(1, t / SPREAD);
+      const size = inkAnim.R * 2.6 * (0.25 + 0.75 * (1 - Math.pow(1 - grow, 3)));
+      ink.visible = true;
+      ink.scale.set(size, size, 1);
+      ink.position.set(inkAnim.x - WIDTH / 2, 0.7, inkAnim.y - HEIGHT / 2);
+      ink.material.opacity = t < SPREAD + HOLD ? 0.92 : 0.92 * (1 - (t - SPREAD - HOLD) / FADE);
+    });
 
     // 黒ずみの見た目（3D）：真っ黒になったら黒いオーラをまとう
     const auraTex = (() => {
