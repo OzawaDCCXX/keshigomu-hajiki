@@ -185,8 +185,8 @@
     Composite.add(engine.world, erasers);
     view.setErasers(erasers);
     erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
-    if (isJintori()) jin.start(erasers);
-    else jin.stop();
+    // 落書きと黒ずみ・黒滅は、はじき落としにも入れる（#29）。陣取りの決まりは陣取りだけ
+    jin.start(erasers, { full: isJintori() });
     turn = null;
     turnNo = 0;
     pendingSettle = null;
@@ -568,7 +568,8 @@
 
   // ---- オンライン対戦の位置合わせ（#23） ----
   function snapshot() {
-    return erasers.map((b) => ({ x: b.position.x, y: b.position.y, a: b.angle, f: b.plugin.fallen }));
+    // bk = 黒ずみ（#29）。打ち終わりに相手の画面とそろえる
+    return erasers.map((b, i) => ({ x: b.position.x, y: b.position.y, a: b.angle, f: b.plugin.fallen, bk: jin.black[i] }));
   }
 
   // 送られてきた位置・向き・落ちたかどうかに合わせる（動きは止める）
@@ -582,6 +583,7 @@
       Body.setVelocity(b, { x: 0, y: 0 });
       Body.setAngularVelocity(b, 0);
       b.frictionAir = airOf(b);
+      if (typeof s.bk === 'number') jin.setBlack(i, s.bk);
       if (s.f && !b.plugin.fallen) {
         b.plugin.fallen = true;
         b.collisionFilter.mask = 0;
@@ -630,6 +632,13 @@
         shot.t0 = performance.now();
       } else if (kind === 'cancel') {
         shot = null;
+      } else if (kind === 'liberate') {
+        drag = null;
+        shot = null;
+        if (d.turnNo !== turnNo + 1) return;
+        applyState(d.state);
+        liberate();
+        return;
       } else if (kind === 'shot') {
         drag = null;
         if (d.turnNo !== turnNo + 1) return;
@@ -693,7 +702,7 @@
   // ---- 黒滅（陣取りモード #27） ----
   // 消しゴムが真っ黒なら、はじく代わりに放てる（その番の行動になる）
   function canLiberateNow() {
-    return isJintori() && phase === 'aim' && !drag && !shot && !flick && jin.canLiberate(current);
+    return phase === 'aim' && !drag && !shot && !flick && jin.canLiberate(current);
   }
   function liberate() {
     if (!canLiberateNow()) return false;
@@ -717,7 +726,12 @@
     return true;
   }
   const libBtn = document.getElementById('liberate');
-  libBtn.addEventListener('click', () => liberate());
+  libBtn.addEventListener('click', () => {
+    if (isAutoTurn() || !canLiberateNow()) return;
+    // オンライン対戦では、放つ直前の位置といっしょに相手へ送る
+    netSend('liberate', { state: snapshot(), turnNo: turnNo + 1 });
+    liberate();
+  });
 
   function finishJintori() {
     const [a, b] = jin.scores;

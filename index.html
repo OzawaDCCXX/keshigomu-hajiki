@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%B5%B6%E6%B6%88&amp;display=swap">
   <!-- 「黒滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E9%BB%92%E6%BB%85&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <header>
@@ -28,7 +28,7 @@
     <div id="modes" class="modes">
       <button type="button" class="mode" data-mode="classic" aria-pressed="true">
         <span class="mode-name">はじき落とし</span>
-        <span class="mode-desc">相手の消しゴムを机から落としたら勝ち。今までのあそびかた。</span>
+        <span class="mode-desc">相手の消しゴムを机から落としたら勝ち。落書きを消して黒くなると「黒滅」も撃てる。</span>
       </button>
       <button type="button" class="mode" data-mode="jintori" aria-pressed="false">
         <span class="mode-name">陣取り（消す）</span>
@@ -46,6 +46,7 @@
           <li>左右に動く回転ゲージを止めると、手が指ではじきます。中央ならまっすぐ、右寄りなら右へ、左寄りなら左へ曲がります。机の上に予想コースが出ます。</li>
           <li>相手を机から落としたら勝ち。ふつうに当てただけでは一撃で落ちません。</li>
           <li>赤く光る所は弱点です。パワー最大（真っ赤）で相手の弱点に当てると、必殺「絶消」で大きく吹き飛ばせます。</li>
+          <li>机には鉛筆の落書きがあり、消しゴムが通ると消えます。消すほど自分の消しゴムが黒ずみ、少し滑りにくくなります。真っ黒になると「黒滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を大きく吹き飛ばして、消しゴムは白に戻ります。</li>
           <li>オンライン対戦では自分の番だけ操作でき、相手の操作もこちらの画面に出ます。</li>
         </ul>
       </div>
@@ -136,14 +137,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=19"></script>
-  <script src="view3d.js?v=19"></script>
-  <script src="effects.js?v=19"></script>
-  <script src="jintori.js?v=19"></script>
-  <script src="main.js?v=19"></script>
-  <script src="cpu.js?v=19"></script>
-  <script src="select.js?v=19"></script>
+  <script src="erasers.js?v=20"></script>
+  <script src="view3d.js?v=20"></script>
+  <script src="effects.js?v=20"></script>
+  <script src="jintori.js?v=20"></script>
+  <script src="main.js?v=20"></script>
+  <script src="cpu.js?v=20"></script>
+  <script src="select.js?v=20"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=19"></script>
+  <script src="net.js?v=20"></script>
 </body>
 </html>

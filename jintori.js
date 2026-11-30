@@ -54,7 +54,8 @@
     const ROWS = Math.round(DESK.h / CELL);
     const TOTAL = COLS * ROWS;
 
-    let active = false;
+    let active = false;   // 机に落書きがあり、消すと黒ずむ（はじき落としでも陣取りでも）
+    let full = false;     // 陣取りの決まり（陣地の色・消しカス・大きさ・採点・制限ターン）も使う（#29）
     const owner = new Int8Array(TOTAL);   // -1 = まだ消していない / 0・1 = そのプレイヤーの陣地
     let cells = [0, 0];                   // 陣地のマスの数
     let shown = [0, 0];                   // 表示中の得点（カウントアップ用、%）
@@ -308,6 +309,7 @@
       gainY[player] += TOP + (r + 0.5) * CELL;
       acc[player]++;
       black[player] = Math.min(1, black[player] + 1 / BLACK_FULL);
+      if (!full) return; // はじき落としでは陣地の色を塗らない（落書きが消えて黒ずむだけ）
       tctx.fillStyle = tintColor(player);
       tctx.fillRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
     }
@@ -783,8 +785,11 @@
     });
 
     // ---- main.js から呼ぶ窓口 ----
+    // opts.full = false なら、はじき落とし用（落書きと黒ずみ・黒滅だけ）
     function start(erasers, opts = {}) {
       active = true;
+      full = opts.full !== false;
+      hud.classList.toggle('lite', !full);
       turnsEach = opts.turnsEach || 8;
       owner.fill(-1);
       cells = [0, 0];
@@ -802,7 +807,7 @@
       tctx.clearRect(0, 0, tint.width, tint.height);
       dirty = true;
       sheet.visible = true;
-      kasuMesh.visible = true;
+      kasuMesh.visible = full;
       hud.hidden = false;
       black = [0, 0];
       bodies = erasers;
@@ -820,6 +825,7 @@
 
     function stop() {
       active = false;
+      full = false;
       bodies = [];
       sheet.visible = false;
       kasuMesh.visible = false;
@@ -863,12 +869,12 @@
           const k = i / n;
           stamp(b, prev.x + dx * k, prev.y + dy * k, prev.a + da * k);
         }
-        while (acc[p.player] >= KASU_CELLS) {
+        while (full && acc[p.player] >= KASU_CELLS) {
           acc[p.player] -= KASU_CELLS;
           dropFrom(b);
         }
       });
-      pickUp(erasers);
+      if (full) pickUp(erasers);
       erasers.forEach(updateAir); // 黒ずみが進んだら滑りも悪くなる
       updateBlackHud();
     }
@@ -881,7 +887,7 @@
 
     // ぶつかったとき：はじかれた側（手番でない消しゴム）が強く当てられたら、カスが飛び散って縮む
     function onCollision(pairs, turn, erasers) {
-      if (!active || !turn || turn.zesshou) return;
+      if (!full || !turn || turn.zesshou) return;
       const shooter = erasers[turn.player];
       const target = erasers[1 - turn.player];
       for (const pair of pairs) {
@@ -909,7 +915,7 @@
     // 絶消が決まったとき：相手はカスを大量に吐き出す（吸収した分の7割＋本体が削れた分）
     // 陣取りの絶消は「相手を削る」技：吸収していたカスの大半と、削れた本体のカスを吐き出させ、本体も小さくする
     function onZesshou(attacker, target) {
-      if (!active) return;
+      if (!full) return;
       const n = Math.ceil((target.plugin.kasu || 0) * ZESSHOU_SPILL);
       target.plugin.wear = Math.min(MAX_WEAR, (target.plugin.wear || 0) + ZESSHOU_WEAR);
       addKasu(target, -n);
@@ -965,10 +971,13 @@
             const away = d > 1 ? Vector.normalise(Vector.sub(them.position, at)) : { x: 1, y: 0 };
             const k = 1 - d / LIB_PUSH_R;
             Body.setVelocity(them, Vector.mult(away, 6 + LIB_PUSH * k));
-            Body.setAngularVelocity(them, (Math.random() < 0.5 ? -1 : 1) * 0.25 * k);
-            const n = Math.ceil((them.plugin.kasu || 0) * 0.5);
-            addKasu(them, -n);
-            burst(them, n + 6, away, 6);
+            // 回る向きは位置で決める（オンライン対戦で両方の画面がそろうよう乱数は使わない）
+            Body.setAngularVelocity(them, (away.x * away.y < 0 ? -1 : 1) * 0.25 * k);
+            if (full) {
+              const n = Math.ceil((them.plugin.kasu || 0) * 0.5);
+              addKasu(them, -n);
+              burst(them, n + 6, away, 6);
+            }
           }
           // 机の上のカスも吹き飛ぶ
           kasu.forEach((q) => {
@@ -984,7 +993,7 @@
             }
           });
           // 消しゴム自身から黒鉛のカスが飛び散る
-          for (let i = 0; i < 12; i++) {
+          for (let i = 0; i < (full ? 12 : 0); i++) {
             const a = Math.random() * Math.PI * 2;
             newKasu(at.x, at.y, Math.cos(a) * 5, Math.sin(a) * 5, true, 3 + Math.random() * 3, me);
           }
@@ -1031,7 +1040,7 @@
 
     // ターンの終わり：先生の採点を見せてから done を呼ぶ
     function grade(done) {
-      if (!active) { done(); return; }
+      if (!full) { done(); return; }
       const gains = [0, 1].map((p) => pct(gain[p]));
       const sum = gain[0] + gain[1];
       const finish = () => {
@@ -1067,8 +1076,9 @@
     return {
       start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate,
       get black() { return black; },
-      setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // 動作確認用
+      setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用
       get active() { return active; },
+      get full() { return full; },
       get busy() { return !!slow; },
       get shotsLeft() { return turnsEach * 2 - shotsDone; },
       get scores() { return [pct(cells[0]), pct(cells[1])]; },
