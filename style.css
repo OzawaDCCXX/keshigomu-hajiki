@@ -40,6 +40,24 @@ h1 { margin: 0 0 4px; font-size: 1.6rem; }
   max-width: 900px;
 }
 
+#view3d {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 900 / 560;
+  border-radius: 12px;
+  background: #eadfcb;
+}
+
+/* 3Dの上に重ねる入力・ゲージ用のキャンバス */
+#game {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
 canvas {
   display: block;
   width: 100%;

@@ -1,11 +1,13 @@
 // 消しゴムはじき
-// 真上から見た机の上で消しゴムをはじき合い、相手を机の外に落としたら勝ち。
+// 机の上で消しゴムをはじき合い、相手を机の外に落としたら勝ち。
+// 物理演算は真上から見た2D（Matter.js）で行い、見た目は view3d.js が Three.js で立体的に描く。
+// ゲージや矢印などの表示は、3Dの上に重ねたキャンバス（オーバーレイ）に描く。
 // 消しゴムの種類は erasers.js、選択画面は select.js にある。
 
 (() => {
   'use strict';
 
-  const { Engine, Render, Runner, Bodies, Body, Composite, Events, Query, Vector } = Matter;
+  const { Engine, Runner, Bodies, Body, Composite, Events, Query, Vector } = Matter;
 
   // ---- 画面と机の大きさ（canvas内の座標。表示サイズはCSSで伸び縮みする） ----
   const WIDTH = 900;
@@ -34,12 +36,17 @@
   const MAX_SPIN = 0.25;           // 回転ゲージが端のときの回転の速さ（1フレームあたりのラジアン）
   const SPIN_CURVE = 0.09;         // 回転で進む向きが曲がる度合い（0で曲がらない）
 
+  // ---- はじく手のアニメーション（ミリ秒） ----
+  const FLICK_HIT = 300;           // ゲージを止めてから指が消しゴムに当たるまで
+  const FLICK_END = 900;           // 手が消えるまで
+
   // 「止まった」とみなす速さ
   const STOP_SPEED = 0.08;
   const STOP_ANGULAR = 0.004;
 
   // ---- 画面の要素 ----
-  const canvas = document.getElementById('game');
+  const canvas = document.getElementById('game');     // 入力とゲージ表示（オーバーレイ）
+  const view3dCanvas = document.getElementById('view3d'); // 3Dの机と消しゴム
   const turnEl = document.getElementById('turn');
   const resultEl = document.getElementById('result');
   const resultTextEl = document.getElementById('result-text');
@@ -50,30 +57,16 @@
   engine.gravity.y = 0; // 真上から見ているので重力なし
   engine.gravity.x = 0;
 
-  const render = Render.create({
-    canvas,
-    engine,
-    options: {
-      width: WIDTH,
-      height: HEIGHT,
-      wireframes: false,
-      background: '#c9b28f', // 床の色
-      pixelRatio: window.devicePixelRatio || 1,
-    },
-  });
+  // 3D表示（view3d.js）
+  const view = window.createKeshigomuView(view3dCanvas, { WIDTH, HEIGHT, DESK, PLAYERS });
 
-  // Render が canvas に固定の幅を書き込むので消し、CSSで画面幅に合わせる
-  canvas.style.width = '';
-  canvas.style.height = '';
+  // オーバーレイのキャンバス。高解像度の画面でもぼやけないよう、実際の画素数を増やす
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = WIDTH * dpr;
+  canvas.height = HEIGHT * dpr;
 
-  // 机：見た目だけの板。何ともぶつからない（外枠に壁もない）
-  const desk = Bodies.rectangle(DESK.x, DESK.y, DESK.w, DESK.h, {
-    isStatic: true,
-    isSensor: true,
-    collisionFilter: { mask: 0 },
-    render: { fillStyle: '#8a5a32', strokeStyle: '#6b4424', lineWidth: 6 },
-  });
-  Composite.add(engine.world, desk);
+  // 机は物理の世界には置かない（何ともぶつからず、外枠に壁もない）。見た目は view3d.js が描く
 
   // ---- ゲームの状態 ----
   let erasers = [];      // [プレイヤー1の消しゴム, プレイヤー2の消しゴム]
@@ -82,6 +75,7 @@
   let chosen = [TYPES[0], TYPES[0]]; // 各プレイヤーが選んだ消しゴムの種類
   let drag = null;       // ドラッグ中の情報 { pointerId, point }
   let shot = null;       // 向きを決めた後のゲージ操作 { stage: 'power'|'spin', dir, power, t0 }
+  let flick = null;      // 手がはじいている最中 { t0, body, x, y, angle, dir, velocity, spin, player, hit }
   let stillFrames = 0;   // 連続して止まっているフレーム数
 
   function makeEraser(i) {
@@ -93,7 +87,6 @@
       friction: 0.2,
       frictionAir: t.frictionAir,     // 机との摩擦の代わり。これで自然に減速する
       restitution: t.restitution,     // 跳ね返り
-      render: { fillStyle: p.color, strokeStyle: '#ffffff', lineWidth: 3 },
       label: `eraser-${i}`,
     });
     body.plugin.player = i;
@@ -106,10 +99,12 @@
     erasers.forEach((b) => Composite.remove(engine.world, b));
     erasers = [makeEraser(0), makeEraser(1)];
     Composite.add(engine.world, erasers);
+    view.setErasers(erasers);
     current = 0;
     phase = 'aim';
     drag = null;
     shot = null;
+    flick = null;
     stillFrames = 0;
     resultEl.hidden = true;
     updateTurnLabel();
@@ -117,21 +112,22 @@
 
   function updateTurnLabel() {
     const name = PLAYERS[current].name;
-    if (phase === 'moving') turnEl.textContent = `${name}がはじいた！`;
+    if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
     else if (shot && shot.stage === 'power') turnEl.textContent = `${name}：タップでパワーを決める`;
     else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
     else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
-    turnEl.classList.toggle('moving', phase === 'moving');
+    turnEl.classList.toggle('moving', phase === 'moving' || phase === 'flick');
   }
 
   // ---- 入力（マウス・タッチ共通のポインターイベント） ----
+  // 画面上の位置を、机の上（消しゴムの厚みの真ん中あたりの高さ）の座標に直す
+  const PICK_HEIGHT = 9;
+  let lastPoint = { x: DESK.x, y: DESK.y };
   function toWorld(evt) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: (evt.clientX - rect.left) * (WIDTH / rect.width),
-      y: (evt.clientY - rect.top) * (HEIGHT / rect.height),
-    };
+    const p = view.pick(evt.clientX, evt.clientY, PICK_HEIGHT);
+    if (p) lastPoint = p; // 空のほう（机の奥の遠く）を指したときは直前の位置を使う
+    return lastPoint;
   }
 
   // 引いた向きの逆向き（飛ぶ向き）の単位ベクトル。短すぎるときは null
@@ -215,11 +211,31 @@
       updateTurnLabel();
       return;
     }
+    // 回転も決まったら、手が指で弾くアニメーションを始める（当たった瞬間に飛ぶ）
     const spin = spinValue(now);
     const body = erasers[current];
-    Body.setVelocity(body, Vector.mult(shot.dir, shot.power * MAX_SPEED));
-    Body.setAngularVelocity(body, spin * MAX_SPIN);
+    flick = {
+      t0: now,
+      body,
+      x: body.position.x,
+      y: body.position.y,
+      angle: body.angle,
+      dir: shot.dir,
+      velocity: Vector.mult(shot.dir, shot.power * MAX_SPEED),
+      spin: spin * MAX_SPIN,
+      player: current,
+      hit: false,
+    };
     shot = null;
+    phase = 'flick';
+    updateTurnLabel();
+  }
+
+  // 指が当たったら消しゴムを飛ばす
+  function hitEraser() {
+    Body.setVelocity(flick.body, flick.velocity);
+    Body.setAngularVelocity(flick.body, flick.spin);
+    flick.hit = true;
     phase = 'moving';
     stillFrames = 0;
     updateTurnLabel();
@@ -262,6 +278,7 @@
   // 回転している消しゴムは、回転の向きへ少しずつ進路が曲がる
   // （右回りなら進行方向の右へ、左回りなら左へ。回転が弱まると曲がりも弱まる）
   Events.on(engine, 'beforeUpdate', () => {
+    if (phase === 'flick' && flick && !flick.hit && performance.now() - flick.t0 >= FLICK_HIT) hitEraser();
     if (phase !== 'moving' || SPIN_CURVE === 0) return;
     erasers.forEach((b) => {
       if (b.plugin.fallen || b.speed < STOP_SPEED) return;
@@ -283,7 +300,6 @@
         b.plugin.fallen = true;
         // 落ちた消しゴムは他とぶつからないようにし、床へ落ちたように見せる
         b.collisionFilter.mask = 0;
-        b.render.opacity = 0.45;
       }
     });
 
@@ -344,77 +360,257 @@
     phase = 'select';
     drag = null;
     shot = null;
+    flick = null;
     resultEl.hidden = true;
   });
 
-  // ---- 追加の描画（ラベル・手番の目印・矢印） ----
-  Events.on(render, 'afterRender', () => {
-    const ctx = render.context;
+  // ---- 描画（毎フレーム）：3Dの机と消しゴム、手、オーバーレイ ----
+  const SPIN_COLORS = { left: '#7c5cd6', right: '#d6a23a' };
+  const SPIN_DEAD = 0.08; // 回転ゲージの中央付近は「まっすぐ」とみなす
 
-    // 手番の消しゴムのまわりに目印の輪
-    if (phase === 'aim') {
-      const b = erasers[current];
-      const t = performance.now() / 300;
+  // 回転ゲージの値 → 曲がる向きの言葉
+  function spinWord(spin) {
+    if (Math.abs(spin) < SPIN_DEAD) return 'まっすぐ';
+    return spin > 0 ? '右回り → 右へ曲がる' : '左回り → 左へ曲がる';
+  }
+
+  function eraserTop(b) {
+    return view.eraserDepth(b.plugin.type) + 1;
+  }
+
+  // 机の上（高さ h）の点の並びを、画面上の線の道すじにする
+  function deskPath(points, h) {
+    ctx.beginPath();
+    points.forEach((p, i) => {
+      const s = view.project(p.x, p.y, h);
+      if (i === 0) ctx.moveTo(s.x, s.y);
+      else ctx.lineTo(s.x, s.y);
+    });
+  }
+
+  // 机の上に寝かせた矢印（遠くほど小さく見える）
+  function drawDeskArrow(from, to, color, width, h = 2) {
+    const len = Vector.magnitude(Vector.sub(to, from));
+    if (len < 1) return;
+    const u = Vector.normalise(Vector.sub(to, from));
+    const head = 14 + width * 1.4;
+    const base = Vector.sub(to, Vector.mult(u, head * 0.8));
+    const side = (a) => Vector.sub(to, Vector.mult(Vector.rotate(u, a), head));
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    deskPath([from, base], h);
+    ctx.stroke();
+    deskPath([to, side(0.45), side(-0.45)], h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 回転ゲージの値のまま飛ばしたときの、ぶつからなかった場合のコース
+  // （main.js の曲がり方と Matter.js の減速を同じ式でまねる）
+  function predictPath(body, dir, power, spin) {
+    const fa = body.plugin.type.frictionAir;
+    let p = { x: body.position.x, y: body.position.y };
+    let v = Vector.mult(dir, power * MAX_SPEED);
+    let av = spin * MAX_SPIN;
+    const pts = [p];
+    for (let i = 0; i < 600 && Vector.magnitude(v) >= STOP_SPEED; i++) {
+      const turn = av * SPIN_CURVE;
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      v = Vector.mult({ x: v.x * c - v.y * s, y: v.x * s + v.y * c }, 1 - fa);
+      av *= 1 - fa;
+      p = Vector.add(p, v);
+      if (p.x < DESK_LEFT || p.x > DESK_RIGHT || p.y < DESK_TOP || p.y > DESK_BOTTOM) {
+        pts.push(p);
+        return { pts, off: true };
+      }
+      if (i % 2 === 1) pts.push(p);
+    }
+    pts.push(p);
+    return { pts, off: false };
+  }
+
+  // 予想コース：回転の色の点線。机から落ちるなら最後に×印
+  function drawPrediction(body, dir, power, spin) {
+    const { pts, off } = predictPath(body, dir, power, spin);
+    const color = Math.abs(spin) < SPIN_DEAD ? '#ffffff' : (spin > 0 ? SPIN_COLORS.right : SPIN_COLORS.left);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.setLineDash([2, 10]);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(40,25,10,0.35)';
+    deskPath(pts, 1);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = color;
+    deskPath(pts, 1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const end = view.project(pts[pts.length - 1].x, pts[pts.length - 1].y, 1);
+    if (off) {
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(end.x - 8, end.y - 8);
+      ctx.lineTo(end.x + 8, end.y + 8);
+      ctx.moveTo(end.x + 8, end.y - 8);
+      ctx.lineTo(end.x - 8, end.y + 8);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = 'rgba(40,25,10,0.6)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 消しゴムのまわりを回る矢印（回る向きと強さ）と、曲がる向きの言葉
+  function drawSpinMarker(body, spin, now) {
+    const r = grabRadius(body) + 6;
+    const c = body.position;
+    const h = 1;
+    let label = 'まっすぐ';
+    let color = '#ffffff';
+    if (Math.abs(spin) >= SPIN_DEAD) {
+      const sign = Math.sign(spin);
+      color = sign > 0 ? SPIN_COLORS.right : SPIN_COLORS.left;
+      label = spinWord(spin);
+      // 画面で時計回り（右回り）は角度が増える向き。少しずつ回して「回っている」感じを出す
+      const span = 0.6 + Math.abs(spin) * 2.2;
+      // 手前側（画面の下側）に、回る向きへ進む弧を描く。少し伸び縮みさせて動きを出す
+      const pulse = 0.12 * Math.sin(now / 160);
+      const start = Math.PI / 2 - sign * (span / 2 + pulse);
+      const pts = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = start + sign * span * (i / 24);
+        pts.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r });
+      }
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 9;
+      ctx.strokeStyle = 'rgba(40,25,10,0.35)';
+      deskPath(pts, h);
+      ctx.stroke();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = color;
+      deskPath(pts, h);
+      ctx.stroke();
+      ctx.restore();
+      // 矢じり（円の接線の向き）
+      const endA = start + sign * span;
+      const tip = { x: c.x + Math.cos(endA) * r, y: c.y + Math.sin(endA) * r };
+      const tangent = { x: -Math.sin(endA) * sign, y: Math.cos(endA) * sign };
+      drawDeskArrow(Vector.sub(tip, Vector.mult(tangent, 2)), Vector.add(tip, Vector.mult(tangent, 6)), color, 6, h);
+    }
+    // 言葉は消しゴムの奥側（画面の上）に出す
+    const top = view.project(c.x, c.y - r - 14, eraserTop(body));
+    ctx.save();
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(40,25,10,0.75)';
+    ctx.strokeText(label, top.x, top.y);
+    ctx.fillStyle = color;
+    ctx.fillText(label, top.x, top.y);
+    ctx.restore();
+  }
+
+  function drawOverlay(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    if (phase !== 'aim' || !erasers.length) return;
+    const b = erasers[current];
+
+    // 手番の消しゴムのまわりに目印の輪（机の上に描くので楕円に見える）
+    if (!shot) {
+      const r = grabRadius(b);
+      const pts = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        pts.push({ x: b.position.x + Math.cos(a) * r, y: b.position.y + Math.sin(a) * r });
+      }
       ctx.save();
       ctx.strokeStyle = PLAYERS[current].color;
-      ctx.lineWidth = 3;
-      ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t);
-      ctx.beginPath();
-      ctx.arc(b.position.x, b.position.y, grabRadius(b), 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.6 + 0.3 * Math.sin(now / 300);
+      deskPath(pts, 1);
       ctx.stroke();
       ctx.restore();
     }
 
     // ドラッグ中：引いている線と、飛ぶ向きの矢印（強さはこの後のゲージで決める）
-    if (drag && phase === 'aim') {
-      const b = erasers[current];
+    if (drag) {
       const dir = aimDirection(b, drag.point);
-      const from = b.position;
-
-      // 引っぱっている線（点線）
       ctx.save();
       ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(drag.point.x, drag.point.y);
+      deskPath([b.position, drag.point], PICK_HEIGHT);
       ctx.stroke();
       ctx.restore();
-
-      if (dir) {
-        const to = Vector.add(from, Vector.mult(dir, 120));
-        drawArrow(ctx, from, to, 'rgba(255,255,255,0.9)', 6);
-      }
+      if (dir) drawDeskArrow(b.position, Vector.add(b.position, Vector.mult(dir, 120)), 'rgba(255,255,255,0.9)', 6);
     }
 
-    // ゲージ操作中：固定した向きの矢印（長さ＝パワー）とゲージ
-    if (shot && phase === 'aim') {
-      const now = performance.now();
+    // ゲージ操作中：固定した向きの矢印（長さ＝パワー）とゲージ。回転を決めるときは曲がるコースも出す
+    if (shot) {
       const power = shot.stage === 'power' ? powerValue(now) : shot.power;
       const spin = shot.stage === 'spin' ? spinValue(now) : 0;
-      const b = erasers[current];
-      const from = b.position;
-      const to = Vector.add(from, Vector.mult(shot.dir, 40 + power * 160));
-      drawArrow(ctx, from, to, powerColor(power), 6 + power * 4);
+      if (shot.stage === 'spin') {
+        drawPrediction(b, shot.dir, power, spin);
+        drawSpinMarker(b, spin, now);
+      } else {
+        const to = Vector.add(b.position, Vector.mult(shot.dir, 40 + power * 160));
+        drawDeskArrow(b.position, to, powerColor(power), 6 + power * 4);
+      }
       drawGauges(ctx, power, spin);
     }
+  }
 
-    // 消しゴムの模様と「1」「2」を書く
-    erasers.forEach((b, i) => {
-      ctx.save();
-      ctx.translate(b.position.x, b.position.y);
-      ctx.rotate(b.angle);
-      window.drawEraserDeco(ctx, b.plugin.type, b.plugin.fallen ? 0.45 : 1);
-      ctx.globalAlpha = b.plugin.fallen ? 0.5 : 1;
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 20px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(i + 1), 0, 1);
-      ctx.restore();
+  // はじく手：狙っている間は指を曲げて構え、ゲージを止めると指で弾き、少しして持ち上がって消える
+  function updateHand(now) {
+    if (flick) {
+      const t = now - flick.t0;
+      if (t >= FLICK_END && flick.hit) {
+        flick = null;
+        view.setHand(null);
+        return;
+      }
+      const release = FLICK_HIT - 110; // 指を放しはじめる時刻
+      const curl = t < release ? 1 : Math.max(0, 1 - (t - release) / 110);
+      const lift = Math.max(0, (t - 560) / (FLICK_END - 560));
+      view.setHand({
+        x: flick.x, y: flick.y, angle: flick.angle, type: flick.body.plugin.type,
+        dir: flick.dir, curl, lift, alpha: 1 - lift, player: flick.player,
+      });
+      return;
+    }
+    const b = erasers[current];
+    const dir = phase === 'aim' && b && (shot ? shot.dir : drag && aimDirection(b, drag.point));
+    if (!dir) {
+      view.setHand(null);
+      return;
+    }
+    view.setHand({
+      x: b.position.x, y: b.position.y, angle: b.angle, type: b.plugin.type,
+      dir, curl: 1, lift: 0, alpha: 1, player: current,
     });
-  });
+  }
+
+  function frame(now) {
+    updateHand(now);
+    view.render(now);
+    drawOverlay(now);
+    requestAnimationFrame(frame);
+  }
 
   // パワーで色を変える（黄→赤。最大付近で真っ赤）
   function powerColor(ratio) {
@@ -427,6 +623,11 @@
     const { x, w, h } = GAUGE;
     const active = shot.stage;
     ctx.save();
+    // 3Dの机の上でも読みやすいよう、ゲージの後ろに板を敷く
+    ctx.fillStyle = 'rgba(255,250,240,0.88)';
+    ctx.beginPath();
+    ctx.roundRect(x - 78, GAUGE.powerY - 12, w + 136, GAUGE.spinY + h + 24 - (GAUGE.powerY - 12), 12);
+    ctx.fill();
     ctx.font = 'bold 14px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
 
@@ -448,7 +649,7 @@
     drawTrack(ctx, x, y, w, h);
     const cx = x + w / 2;
     const px = cx + spin * (w / 2);
-    ctx.fillStyle = spin < 0 ? '#7c5cd6' : '#d6a23a';
+    ctx.fillStyle = spin < 0 ? SPIN_COLORS.left : SPIN_COLORS.right;
     ctx.fillRect(Math.min(cx, px), y, Math.abs(px - cx), h);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(cx - 1, y - 3, 2, h + 6); // 中央（回転なし）の目印
@@ -458,9 +659,11 @@
     ctx.fillText('回転', x - 10, y + h / 2);
     ctx.font = '12px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('↺ 左回り', x, y + h + 12);
+    ctx.fillText('↺ 左回り・左へ曲がる', x, y + h + 12);
+    ctx.textAlign = 'center';
+    ctx.fillText('まっすぐ', cx, y + h + 12);
     ctx.textAlign = 'right';
-    ctx.fillText('右回り ↻', x + w, y + h + 12);
+    ctx.fillText('右へ曲がる・右回り ↻', x + w, y + h + 12);
     ctx.restore();
   }
 
@@ -472,29 +675,8 @@
     ctx.strokeRect(x, y, w, h);
   }
 
-  function drawArrow(ctx, from, to, color, width) {
-    const angle = Math.atan2(to.y - from.y, to.x - from.x);
-    const head = 14 + width;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = width;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x - Math.cos(angle) * head * 0.6, to.y - Math.sin(angle) * head * 0.6);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(to.x, to.y);
-    ctx.lineTo(to.x - head * Math.cos(angle - 0.45), to.y - head * Math.sin(angle - 0.45));
-    ctx.lineTo(to.x - head * Math.cos(angle + 0.45), to.y - head * Math.sin(angle + 0.45));
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
   // ---- 起動（消しゴムを選ぶと resetGame で試合が始まる） ----
-  Render.run(render);
+  requestAnimationFrame(frame);
   Runner.run(Runner.create(), engine);
 
   // 動作確認用（開発者ツールから状態を見られるようにする）
@@ -503,6 +685,8 @@
     get erasers() { return erasers; },
     get phase() { return phase; },
     get shot() { return shot; },
+    get flick() { return flick; },
+    view,
     get current() { return current; },
   };
 })();
