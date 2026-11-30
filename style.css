@@ -788,3 +788,7 @@ canvas {
   .liberate-btn { padding: 6px 14px; font-size: .9rem; right: 8px; bottom: auto; top: calc((100vw - 32px) * .6222 - 44px); }
   .rules-overlay { position: fixed; border-radius: 0; z-index: 50; }
 }
+
+/* はじき落としでは得点表示を出さず、黒ずみメーターだけ出す（#29） */
+.jin-hud.lite .jin-score, .jin-hud.lite .jin-left, .jin-hud.lite .jin-bar { display: none; }
+.jin-hud.lite { padding: 6px 10px; }

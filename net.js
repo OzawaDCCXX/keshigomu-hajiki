@@ -402,7 +402,7 @@
         clearTimeout(aimTimer);
       }
       const msg = { t: 'g', to: peer, r: round, seq: ++seq, k: kind, d: data };
-      if (kind === 'shot' || kind === 'settle') resend[kind] = msg;
+      if (kind === 'shot' || kind === 'settle' || kind === 'liberate') resend[kind] = msg;
       send(msg);
     },
     // 「もう一度」：ホストならすぐ始め、ゲストならホストに頼む
