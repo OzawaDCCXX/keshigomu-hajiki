@@ -25,7 +25,7 @@
   const PEN_RED = '#e0201b';
   // ---- 黒ずみと黒滅（#27） ----
   const BLACK_FULL = 3600;   // これだけのマスを自分で消すと消しゴムが真っ黒になる（ふつうの全力1発でおよそ半分）
-  const BLACK_AIR = 0.35;    // 黒いほど滑りが悪くなる割合（真っ黒で空気抵抗が 1+この値 倍）。0 にするとリスクなし
+  const BLACK_SLIDE = 0.25;  // 黒いほど黒鉛でよく滑る割合（真っ黒で空気抵抗が 1-この値 倍＝滑る距離が約1.3倍）。0 にすると変化なし
   const LIB_ERASE_R = 150;   // 黒滅で一気に消える円の半径
   const LIB_PUSH_R = 280;    // この距離までの相手を吹き飛ばす
   const LIB_PUSH = 22;       // 真横で受けたときの吹き飛ぶ速さ（遠いほど弱い）
@@ -438,11 +438,11 @@
       const w = p.weakBase;
       if (w) p.weak = { x: w.x * s, y: w.y * s, r: w.r * s }; // 弱点も大きくなる（光の輪は3Dで一緒に大きくなる）
     }
-    // ふだんの空気抵抗：大きいほど・黒いほど強くなる（滑る距離が短い）
+    // ふだんの空気抵抗：大きいほど強く（滑る距離が短い）、黒いほど弱くなる（黒鉛でよく滑る）
     function updateAir(body) {
       const p = body.plugin;
       p.black = black[p.player];
-      p.air = p.type.frictionAir * (1 + ((p.scale || 1) - 1) * AIR_PER_SCALE) * (1 + p.black * BLACK_AIR);
+      p.air = p.type.frictionAir * (1 + ((p.scale || 1) - 1) * AIR_PER_SCALE) * (1 - p.black * BLACK_SLIDE);
       body.frictionAir = Math.max(body.frictionAir, p.air);
     }
     // 大きさ＝吸収したカスで大きく、削られた分（wear）だけ小さく、祓滅を放った反動（shrink）でさらに小さく
