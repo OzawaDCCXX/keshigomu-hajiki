@@ -296,7 +296,7 @@
 
     // ---- 陣地とマス目 ----
     function tintColor(player) {
-      return player === 0 ? 'rgba(224,90,71,0.26)' : 'rgba(63,127,209,0.26)';
+      return player === 0 ? 'rgba(224,90,71,0.26)' : 'rgba(40,110,230,0.4)';
     }
 
     function claim(c, r, player) {
@@ -825,6 +825,8 @@
 
     function stop() {
       active = false;
+      inkAnim = null;
+      ink.visible = false;
       full = false;
       bodies = [];
       sheet.visible = false;
@@ -964,6 +966,7 @@
         freezeMs: LIB_FREEZE,
         onRelease: () => {
           eraseCircle(at.x, at.y, LIB_ERASE_R, player);
+          inkAnim = { t0: performance.now(), x: at.x, y: at.y, R: LIB_ERASE_R }; // 穢れが広がってから晴れる
           black[player] = 0; // 黒を出しきって真っ白に戻る
           updateAir(me);
           const d = Vector.magnitude(Vector.sub(them.position, at));
@@ -1002,6 +1005,65 @@
         },
       });
     }
+
+    // ---- 黒滅の穢れのしみ（#32）：放った瞬間に墨のように広がり、晴れると消えた跡が出る ----
+    const inkTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 512;
+      const g = c.getContext('2d');
+      const rnd = seeded(4242);
+      g.translate(256, 256);
+      const blob = (x, y, r, a) => {
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(12,8,18,${a})`);
+        gr.addColorStop(0.7, `rgba(20,12,32,${a * 0.9})`);
+        gr.addColorStop(1, 'rgba(20,12,32,0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+      };
+      blob(0, 0, 190, 0.95);
+      // ふちのギザギザと飛び散ったしぶき
+      for (let i = 0; i < 60; i++) {
+        const a = rnd() * Math.PI * 2;
+        const d = 150 + rnd() * 70;
+        blob(Math.cos(a) * d, Math.sin(a) * d, 14 + rnd() * 38, 0.9);
+      }
+      for (let i = 0; i < 40; i++) {
+        const a = rnd() * Math.PI * 2;
+        const d = 215 + rnd() * 35;
+        blob(Math.cos(a) * d, Math.sin(a) * d, 3 + rnd() * 8, 0.85);
+      }
+      return new THREE.CanvasTexture(c);
+    })();
+    const ink = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: inkTex, transparent: true, depthWrite: false, opacity: 0 }),
+    );
+    ink.rotation.x = -Math.PI / 2;
+    ink.renderOrder = 3;
+    ink.visible = false;
+    view.scene.add(ink);
+    let inkAnim = null; // { t0, x, y, R }
+    view.addFrameHook((now) => {
+      if (!inkAnim) return;
+      const t = now - inkAnim.t0;
+      const SPREAD = 260;
+      const HOLD = 420;
+      const FADE = 900;
+      if (t > SPREAD + HOLD + FADE) {
+        inkAnim = null;
+        ink.visible = false;
+        return;
+      }
+      const grow = Math.min(1, t / SPREAD);
+      const size = inkAnim.R * 2.6 * (0.25 + 0.75 * (1 - Math.pow(1 - grow, 3)));
+      ink.visible = true;
+      ink.scale.set(size, size, 1);
+      ink.position.set(inkAnim.x - WIDTH / 2, 0.7, inkAnim.y - HEIGHT / 2);
+      ink.material.opacity = t < SPREAD + HOLD ? 0.92 : 0.92 * (1 - (t - SPREAD - HOLD) / FADE);
+    });
 
     // 黒ずみの見た目（3D）：真っ黒になったら黒いオーラをまとう
     const auraTex = (() => {
@@ -1073,7 +1135,81 @@
       timers.push(setTimeout(finish, GRADE_MS));
     }
 
+    // ---- オンライン対戦の位置合わせ（#31） ----
+    // はじいた側の画面の結果を正とし、打ち終わりに陣地・消しカス・大きさ・このターンの得点を相手へ送る
+    function r1(v) { return Math.round(v * 10) / 10; }
+    function exportState() {
+      // 陣地のマス目は「値:続く数」の並びに縮める（-1 は n、0 は a、1 は b）
+      const sym = { '-1': 'n', 0: 'a', 1: 'b' };
+      let runs = '';
+      let prev = owner[0];
+      let n = 0;
+      for (let i = 0; i <= TOTAL; i++) {
+        if (i < TOTAL && owner[i] === prev) { n++; continue; }
+        runs += sym[prev] + n;
+        if (i < TOTAL) { prev = owner[i]; n = 1; }
+      }
+      return {
+        owner: runs,
+        cells: cells.slice(),
+        gain: gain.slice(), gainX: gainX.map(r1), gainY: gainY.map(r1),
+        acc: acc.slice(),
+        black: black.slice(),
+        bodies: bodies.map((b) => ({ k: b.plugin.kasu || 0, w: b.plugin.wear || 0 })),
+        kasu: kasu.filter((k) => k.z > -20).map((k) => [r1(k.x), r1(k.y), k.ready ? 1 : 0, k.block ? k.block.plugin.player : -1, r1(k.len), r1(k.rad), r1(k.rot)]),
+      };
+    }
+
+    function importState(st, erasers) {
+      if (!active || !st) return;
+      // 陣地：こちらの画面と違うマスだけ直す（相手の陣地の色を塗り、まだ落書きが残っていれば消す）
+      const val = { n: -1, a: 0, b: 1 };
+      let i = 0;
+      const re = /([nab])(\d+)/g;
+      let m;
+      while ((m = re.exec(st.owner))) {
+        const v = val[m[1]];
+        const end = i + Number(m[2]);
+        for (; i < end && i < TOTAL; i++) {
+          if (owner[i] === v) continue;
+          owner[i] = v;
+          const c = i % COLS;
+          const r = (i - c) / COLS;
+          tctx.clearRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+          if (v >= 0) {
+            if (full) {
+              tctx.fillStyle = tintColor(v);
+              tctx.fillRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+            }
+            dctx.clearRect(c * CELL * TEX, r * CELL * TEX, CELL * TEX, CELL * TEX);
+          }
+        }
+      }
+      dirty = true;
+      cells = st.cells.slice();
+      gain = st.gain.slice();
+      gainX = st.gainX.slice();
+      gainY = st.gainY.slice();
+      acc = st.acc.slice();
+      black = st.black.slice();
+      erasers.forEach((b, j) => {
+        const s = st.bodies[j];
+        if (!s) return;
+        b.plugin.wear = s.w;
+        b.plugin.kasu = s.k;
+        setScale(b, Math.max(0.6, scaleFor(s.k) - s.w));
+        updateAir(b);
+        b.frictionAir = b.plugin.air;
+      });
+      kasu = st.kasu.map(([x, y, ready, blk, len, rad, rot]) => ({
+        x, y, vx: 0, vy: 0, z: 0, vz: 0, ready: !!ready, block: blk >= 0 ? erasers[blk] : null,
+        rot, spin: 0, len, rad,
+      }));
+      updateBlackHud();
+    }
+
     return {
+      exportState, importState,
       start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate,
       get black() { return black; },
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用

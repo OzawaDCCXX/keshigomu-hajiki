@@ -46,11 +46,6 @@
   modeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       mode = btn.dataset.mode;
-      // 陣取りはまだオンライン対戦に対応していないので、選んでいたら「ふたりで対戦」に戻す
-      if (mode === 'jintori' && opponent === ONLINE) {
-        opponent = null;
-        window.dispatchEvent(new CustomEvent('keshigomu:opponent', { detail: { online: false } }));
-      }
       refresh();
     });
   });
@@ -143,7 +138,6 @@
   function refresh() {
     opponentButtons.forEach(({ btn, c }) => {
       btn.setAttribute('aria-pressed', String(c === opponent));
-      if (c === ONLINE) btn.hidden = mode === 'jintori';
     });
     modeButtons.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
     rulesBodies.forEach((el) => { el.hidden = el.dataset.rules !== mode; });
@@ -175,7 +169,8 @@
     selectEl.hidden = true;
     stageEl.hidden = false;
     turnEl.hidden = false;
-    const jintori = !detail && mode === 'jintori'; // オンライン対戦（detail あり）は、はじき落としだけ
+    // オンライン対戦（detail あり）は、部屋をつくった側のあそびかたで遊ぶ（#31）
+    const jintori = (detail ? detail.mode : mode) === 'jintori';
     playingMode = jintori ? 'jintori' : 'classic';
     window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: detail || { picks: picks.slice(), cpu: opponent, mode } }));
   }
@@ -185,6 +180,7 @@
   // net.js が使う窓口
   window.keshigomuSelect = {
     get myPick() { return picks[0]; },
+    get myMode() { return mode; },
     startMatch,
   };
   reselectBtn.addEventListener('click', () => {
