@@ -51,7 +51,7 @@
     const purgeText = document.createElement('div');
     purgeText.className = 'purge';
     purgeText.hidden = true;
-    purgeText.innerHTML = '<span class="purge-word">祓滅</span><span class="purge-sub">そして、机と消しゴムだけが残った</span>';
+    purgeText.innerHTML = '<span class="purge-rays"></span><span class="purge-word">祓滅</span><span class="purge-sub">PURGE</span>';
 
     stage.append(canvas, zText, winText, shaveText, libText, purgeText);
     document.body.append(voidEl);
@@ -59,6 +59,7 @@
     // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
       document.fonts.load(`100px ${ZESSHOU_FONT}`, '絶消').catch(() => {});
+      document.fonts.load('100px "Dela Gothic One"', '黒滅祓').catch(() => {});
     }
 
     // ---- 状態 ----
@@ -178,11 +179,14 @@
 
     // ---- 音（Web Audio） ----
     let audio = null;
+    let master = null; // すべての音をここに通す（祓滅で音をじわじわ消すため）
     function ac() {
       if (!audio) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         audio = new AC();
+        master = audio.createGain();
+        master.connect(audio.destination);
       }
       if (audio.state === 'suspended') audio.resume();
       return audio;
@@ -202,7 +206,7 @@
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g).connect(a.destination);
+      o.connect(g).connect(master);
       o.start(t);
       o.stop(t + dur + 0.05);
     }
@@ -222,7 +226,7 @@
       f.Q.value = q;
       const g = a.createGain();
       g.gain.value = vol;
-      src.connect(f).connect(g).connect(a.destination);
+      src.connect(f).connect(g).connect(master);
       src.start(t);
     }
 
@@ -636,26 +640,35 @@
       kick();
     }
 
-    // ---- 祓滅（#39） ----
-    // 当たった瞬間に時が止まり（色が抜けて凍りつく）、次の瞬間、光も音もすべて消える。
-    // 闇のあいだに onDark で机の上を消し去り、闇が明けると机と消しゴムだけが上からの光に浮かぶ。
-    // 最後に onRelease で時が動き出す
-    const PURGE_STOP = 900;     // 時が止まっている長さ
-    const PURGE_BLACK = 1900;   // 何もない闇の長さ（無音）
-    const PURGE_DAWN = 2200;    // 闇が明けていく長さ
-    const PURGE_HOLD = 1700;    // 机と消しゴムだけの世界で文字を見せる長さ
+    // ---- 祓滅（#39・#44） ----
+    // 当たった瞬間に時が止まり、音と光がじわじわ消えていく。無音の闇のあと、閃光と轟音とともに
+    // 「祓滅」が叩きつけられる（パチンコの大当たりのような派手さ）。闇のあいだに onDark で机の上を消し去り、
+    // 文字が引いたら onRelease（先生の大褒め → 時が動き出す）
+    const PURGE_STOP = 500;     // 当たってから消えはじめるまで
+    const PURGE_FADE = 2200;    // 音と光がじわじわ消えていく長さ
+    const PURGE_BLACK = 900;    // 何もない闇（無音）
+    const PURGE_SHOW = 2600;    // 「祓滅」ドーン！を見せる長さ
     let voidAnim = null;
     view.addFrameHook((now) => {
       if (!voidAnim) return;
       const k = Math.min(1, (now - voidAnim.t0) / voidAnim.ms);
-      const e = k * k * (3 - 2 * k);
+      const e = voidAnim.linear ? k : k * k * (3 - 2 * k);
       view.setVoid(voidAnim.from + (voidAnim.to - voidAnim.from) * e);
       if (k >= 1) voidAnim = null;
     });
+    function setMaster(v, sec) {
+      const a = ac();
+      if (!a || !master) return;
+      const g = master.gain;
+      g.cancelScheduledValues(a.currentTime);
+      g.setValueAtTime(Math.max(0.0001, g.value), a.currentTime);
+      if (sec) g.exponentialRampToValueAtTime(Math.max(0.0001, v), a.currentTime + sec);
+      else g.setValueAtTime(v, a.currentTime);
+    }
     function purge({ at, onDark, onRelease }) {
       const now = performance.now();
       const s = view.project(at.x, at.y, 10);
-      // 1) 当たった瞬間：白い閃光と高い「キン」。そのまま色が抜けて、すべてが止まる
+      // 1) 当たった瞬間：白い閃光と高い「キン」。色が抜けて、すべてが止まる
       flashT = now;
       rings.push({ x: s.x, y: s.y, t0: now, life: 0.5, size: 160, color: '#ffffff' });
       addSparks(s.x, s.y, 30, 260, ['#ffffff', '#d8d8d8'], 0.9);
@@ -663,17 +676,25 @@
       cam.lift = 0;
       cam.zoomTo = 0.4;
       cam.zoomSpeed = 14;
-      tone(2637, 0, 1.4, 'sine', 0.18);
-      tone(3951, 0, 1.0, 'sine', 0.06);
+      tone(2637, 0, 3.0, 'sine', 0.16);
+      tone(3951, 0, 2.2, 'sine', 0.05);
+      tone(196, 0, 3.0, 'sine', 0.12, 150); // 低い響きが残って、だんだん消えていく
       noise(0, 0.12, 0.4, 5000, 1.5);
       stage.classList.add('timestop');
       kick();
       later(PURGE_STOP, () => {
-        // 2) 光も音も消える
+        // 2) 音と光がじわじわ消えていく
+        setMaster(0.0001, PURGE_FADE / 1000);
         voidEl.hidden = false;
-        voidEl.classList.remove('dawn');
-        void voidEl.offsetWidth;
+        voidEl.className = 'purge-void fading';
+        voidAnim = { t0: performance.now(), ms: PURGE_FADE, from: 0, to: 1, linear: true };
+        document.body.classList.add('purge-world');
+      });
+      later(PURGE_STOP + PURGE_FADE, () => {
+        // 3) 何もない闇。そのあいだに机の上を消し去る
+        voidEl.className = 'purge-void';
         stage.classList.remove('timestop');
+        stage.classList.add('purging');
         particles = [];
         bolts = [];
         rings = [];
@@ -681,63 +702,64 @@
         flashT = -1;
         cam.zoom = 0;
         cam.zoomTo = 0;
-        const a = ac();
-        if (a && a.state === 'running') a.suspend();
         voidAnim = null;
         view.setVoid(1);
-        stage.classList.add('purging'); // 得点表示やボタンも消え、机と消しゴムだけになる
-        document.body.classList.add('purge-world');
         onDark();
-        later(PURGE_BLACK, () => {
-          // 3) 闇が明ける：机と消しゴムだけが浮かぶ（止めていた音も戻す）
-          ac();
-          voidEl.classList.add('dawn');
-          tone(55, 0.2, 3.5, 'sine', 0.22, 52);   // 遠くで鳴る、低くてかすかな響き
-          tone(880, 1.0, 2.6, 'sine', 0.05);
-          tone(1318.5, 1.25, 2.4, 'sine', 0.035);
-          later(PURGE_DAWN * 0.55, () => {
-            purgeText.hidden = false;
-            purgeText.classList.remove('in', 'out');
-            void purgeText.offsetWidth;
-            purgeText.classList.add('in');
-          });
-          later(PURGE_DAWN, () => { voidEl.hidden = true; voidEl.classList.remove('dawn'); });
-          later(PURGE_DAWN + PURGE_HOLD - 380, () => {
-            // 4) 失われた音と光が、ひと息に戻ってくる。吸いこむような上がり音のあと…
-            tone(120, 0, 0.42, 'sawtooth', 0.12, 1400);
-            noise(0, 0.4, 0.18, 2500, 0.6);
-          });
-          later(PURGE_DAWN + PURGE_HOLD, () => {
-            // …白い閃光とともに、世界の色と音が爆発するように戻る
-            const t = performance.now();
-            const c = view.project(WIDTH / 2, HEIGHT / 2, 0);
-            purgeText.classList.add('out');
-            later(1200, () => { purgeText.hidden = true; });
-            stage.classList.remove('purging');
-            document.body.classList.add('purge-return');
-            document.body.classList.remove('purge-world');
-            later(1500, () => document.body.classList.remove('purge-return'));
-            voidAnim = { t0: t, ms: 650, from: 1, to: 0 };
-            flashT = t;
-            ['#ffffff', '#ffd84a', '#ff6fae', '#6fd3ff', '#9bff8a'].forEach((col, i) => {
-              rings.push({ x: c.x, y: c.y, t0: t + i * 70, life: 0.8 + i * 0.1, size: 260 + i * 120, color: col });
-            });
-            addSparks(c.x, c.y, 160, 900, ['#ffffff', '#ffd84a', '#ff6fae', '#6fd3ff', '#9bff8a', '#c49bff'], 1.4);
-            addConfetti(c.x, c.y, 0, -520, 520, 120);
-            addConfetti(30, HEIGHT - 20, 420, -560, 160, 60);
-            addConfetti(WIDTH - 30, HEIGHT - 20, -420, -560, 160, 60);
-            shake(16, 0.8);
-            // 大きな和音（ド・ミ・ソ・ド）と、シンバルのような「シャーン」
-            [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-              tone(f, i * 0.02, 1.8, i % 2 ? 'sine' : 'triangle', 0.09);
-            });
-            tone(65.4, 0, 1.6, 'sine', 0.5, 50);
-            noise(0, 1.4, 0.35, 6000, 0.5);
-            noise(0, 0.3, 0.5, 1200, 0.8);
-            for (let i = 0; i < 10; i++) tone(1800 + Math.random() * 2600, 0.25 + i * 0.08, 0.2, 'sine', 0.04);
-            kick();
-            onRelease();
-          });
+      });
+      later(PURGE_STOP + PURGE_FADE + PURGE_BLACK - 260, () => {
+        // ため：無音の中から、吸いこむような上がり音
+        setMaster(1);
+        tone(90, 0, 0.28, 'sawtooth', 0.14, 1600);
+        noise(0, 0.26, 0.2, 3000, 0.6);
+      });
+      later(PURGE_STOP + PURGE_FADE + PURGE_BLACK, () => {
+        // 4) ドーン！ 閃光・轟音とともに「祓滅」が叩きつけられ、音と光が一気に戻る
+        const t = performance.now();
+        const c = view.project(WIDTH / 2, HEIGHT / 2, 0);
+        voidEl.hidden = true;
+        document.body.classList.add('purge-return');
+        document.body.classList.remove('purge-world');
+        later(1500, () => document.body.classList.remove('purge-return'));
+        stage.classList.add('purge-strobe');
+        later(700, () => stage.classList.remove('purge-strobe'));
+        voidAnim = { t0: t + 250, ms: 900, from: 1, to: 0 };
+        flashT = t;
+        later(140, () => { flashT = performance.now(); });
+        later(300, () => { flashT = performance.now(); });
+        purgeText.hidden = false;
+        purgeText.classList.remove('in', 'out');
+        void purgeText.offsetWidth;
+        purgeText.classList.add('in');
+        const COLS = ['#ffffff', '#ffd84a', '#ff3b6b', '#6fd3ff', '#9bff8a', '#c49bff', '#ff9a3c'];
+        COLS.forEach((col, i) => {
+          rings.push({ x: c.x, y: c.y, t0: t + i * 60, life: 0.7 + i * 0.08, size: 220 + i * 110, color: col });
+        });
+        addSparks(c.x, c.y, 220, 1000, COLS, 1.5);
+        addConfetti(c.x, c.y, 0, -560, 560, 140);
+        addConfetti(30, HEIGHT - 20, 440, -600, 170, 70);
+        addConfetti(WIDTH - 30, HEIGHT - 20, -440, -600, 170, 70);
+        later(450, () => {
+          addConfetti(WIDTH / 2, -20, 0, 200, 420, 90);
+          addSparks(c.x, c.y, 90, 700, COLS, 1.2);
+          rings.push({ x: c.x, y: c.y, t0: performance.now(), life: 0.8, size: 700, color: '#ffd84a' });
+        });
+        shake(24, 0.9);
+        // 「ドン！」「ドドン！」と、大当たりのファンファーレ
+        const boom = (d) => { tone(55, d, 0.9, 'sine', 0.7, 32); noise(d, 0.35, 0.7, 900, 0.6); noise(d, 0.15, 0.4, 4000, 1); };
+        boom(0);
+        boom(0.32);
+        boom(0.46);
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.6 + i * 0.1, 0.3, 'square', 0.07));
+        [1046.5, 1318.5, 1568.0, 2093.0].forEach((f) => tone(f, 1.05, 1.2, 'triangle', 0.08));
+        tone(130.8, 1.05, 1.4, 'sawtooth', 0.08);
+        noise(1.05, 1.2, 0.3, 6000, 0.5);
+        for (let i = 0; i < 14; i++) tone(1800 + Math.random() * 2600, 0.6 + i * 0.07, 0.18, 'sine', 0.05);
+        kick();
+        later(PURGE_SHOW, () => {
+          purgeText.classList.add('out');
+          later(600, () => { purgeText.hidden = true; });
+          stage.classList.remove('purging');
+          onRelease();
         });
       });
     }
@@ -758,7 +780,8 @@
       libText.hidden = true;
       purgeText.hidden = true;
       voidEl.hidden = true;
-      stage.classList.remove('timestop', 'purging');
+      stage.classList.remove('timestop', 'purging', 'purge-strobe');
+      if (master) setMaster(1);
       document.body.classList.remove('purge-world', 'purge-return');
       voidAnim = null;
       view.setVoid(0);
