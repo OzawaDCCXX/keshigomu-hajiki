@@ -44,7 +44,17 @@
     libText.hidden = true;
     libText.innerHTML = '<span class="lib-word">黒滅</span><span class="lib-sub">BLACK LIBERATION</span>';
 
-    stage.append(canvas, zText, winText, shaveText, libText);
+    // 祓滅（#39）：時が止まり、光も音も消えた闇と、そのあとに出る文字
+    const voidEl = document.createElement('div');
+    voidEl.className = 'purge-void';
+    voidEl.hidden = true;
+    const purgeText = document.createElement('div');
+    purgeText.className = 'purge';
+    purgeText.hidden = true;
+    purgeText.innerHTML = '<span class="purge-word">祓滅</span><span class="purge-sub">そして、机と消しゴムだけが残った</span>';
+
+    stage.append(canvas, zText, winText, shaveText, libText, purgeText);
+    document.body.append(voidEl);
 
     // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
@@ -626,6 +636,87 @@
       kick();
     }
 
+    // ---- 祓滅（#39） ----
+    // 当たった瞬間に時が止まり（色が抜けて凍りつく）、次の瞬間、光も音もすべて消える。
+    // 闇のあいだに onDark で机の上を消し去り、闇が明けると机と消しゴムだけが上からの光に浮かぶ。
+    // 最後に onRelease で時が動き出す
+    const PURGE_STOP = 900;     // 時が止まっている長さ
+    const PURGE_BLACK = 1900;   // 何もない闇の長さ（無音）
+    const PURGE_DAWN = 2200;    // 闇が明けていく長さ
+    const PURGE_HOLD = 1700;    // 机と消しゴムだけの世界で文字を見せる長さ
+    let voidAnim = null;
+    view.addFrameHook((now) => {
+      if (!voidAnim) return;
+      const k = Math.min(1, (now - voidAnim.t0) / voidAnim.ms);
+      const e = k * k * (3 - 2 * k);
+      view.setVoid(voidAnim.from + (voidAnim.to - voidAnim.from) * e);
+      if (k >= 1) voidAnim = null;
+    });
+    function purge({ at, onDark, onRelease }) {
+      const now = performance.now();
+      const s = view.project(at.x, at.y, 10);
+      // 1) 当たった瞬間：白い閃光と高い「キン」。そのまま色が抜けて、すべてが止まる
+      flashT = now;
+      rings.push({ x: s.x, y: s.y, t0: now, life: 0.5, size: 160, color: '#ffffff' });
+      addSparks(s.x, s.y, 30, 260, ['#ffffff', '#d8d8d8'], 0.9);
+      cam.focus = { x: at.x, y: at.y };
+      cam.lift = 0;
+      cam.zoomTo = 0.4;
+      cam.zoomSpeed = 14;
+      tone(2637, 0, 1.4, 'sine', 0.18);
+      tone(3951, 0, 1.0, 'sine', 0.06);
+      noise(0, 0.12, 0.4, 5000, 1.5);
+      stage.classList.add('timestop');
+      kick();
+      later(PURGE_STOP, () => {
+        // 2) 光も音も消える
+        voidEl.hidden = false;
+        voidEl.classList.remove('dawn');
+        void voidEl.offsetWidth;
+        stage.classList.remove('timestop');
+        particles = [];
+        bolts = [];
+        rings = [];
+        dark = null;
+        flashT = -1;
+        cam.zoom = 0;
+        cam.zoomTo = 0;
+        const a = ac();
+        if (a && a.state === 'running') a.suspend();
+        voidAnim = null;
+        view.setVoid(1);
+        stage.classList.add('purging'); // 得点表示やボタンも消え、机と消しゴムだけになる
+        document.body.classList.add('purge-world');
+        onDark();
+        later(PURGE_BLACK, () => {
+          // 3) 闇が明ける：机と消しゴムだけが浮かぶ（止めていた音も戻す）
+          ac();
+          voidEl.classList.add('dawn');
+          tone(55, 0.2, 3.5, 'sine', 0.22, 52);   // 遠くで鳴る、低くてかすかな響き
+          tone(880, 1.0, 2.6, 'sine', 0.05);
+          tone(1318.5, 1.25, 2.4, 'sine', 0.035);
+          later(PURGE_DAWN * 0.55, () => {
+            purgeText.hidden = false;
+            purgeText.classList.remove('in', 'out');
+            void purgeText.offsetWidth;
+            purgeText.classList.add('in');
+          });
+          later(PURGE_DAWN, () => { voidEl.hidden = true; voidEl.classList.remove('dawn'); });
+          later(PURGE_DAWN + PURGE_HOLD, () => {
+            // 4) 世界が戻り、時が動き出す
+            purgeText.classList.add('out');
+            later(1200, () => { purgeText.hidden = true; });
+            stage.classList.remove('purging');
+            document.body.classList.remove('purge-world');
+            voidAnim = { t0: performance.now(), ms: 1800, from: 1, to: 0 };
+            noise(0, 0.5, 0.25, 900, 0.6);
+            tone(70, 0, 0.8, 'sine', 0.3, 40);
+            onRelease();
+          });
+        });
+      });
+    }
+
     // 演出をすべて止めて元に戻す（もう一度・選び直しのとき）
     function clear() {
       timers.forEach(clearTimeout);
@@ -640,11 +731,18 @@
       winText.hidden = true;
       shaveText.hidden = true;
       libText.hidden = true;
+      purgeText.hidden = true;
+      voidEl.hidden = true;
+      stage.classList.remove('timestop', 'purging');
+      document.body.classList.remove('purge-world');
+      voidAnim = null;
+      view.setVoid(0);
+      if (audio && audio.state === 'suspended') audio.resume();
       weakBoost = 0;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
-    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, shave, liberate, clear, tone, noise };
+    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, shave, liberate, purge, clear, tone, noise };
   };
 })();

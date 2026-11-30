@@ -127,7 +127,8 @@
     resetCamera();
 
     // ---- 光 ----
-    scene.add(new THREE.HemisphereLight(0xfff8ec, 0x8a7458, 0.75));
+    const hemi = new THREE.HemisphereLight(0xfff8ec, 0x8a7458, 0.75);
+    scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 0.7);
     sun.position.set(-260, 800, 320);
     sun.castShadow = true;
@@ -138,10 +139,8 @@
     scene.add(sun);
 
     // ---- 床 ----
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(5000, 5000),
-      new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.95 }),
-    );
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.95 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = FLOOR_Y;
     floor.receiveShadow = true;
@@ -463,7 +462,25 @@
       };
     }
 
+    // ---- 祓滅（#39）の「何もない世界」：k = 0〜1 で、床も背景も闇に沈み、机と消しゴムだけが上からの光に浮かぶ ----
+    const BG = new THREE.Color(0xeadfcb);
+    const VOID = new THREE.Color(0x000000);
+    const spot = new THREE.SpotLight(0xfff6e8, 0, 2400, Math.PI / 5, 0.55, 1);
+    spot.position.set(0, 1200, 120);
+    spot.target.position.set(0, 0, 0);
+    scene.add(spot, spot.target);
+    function setVoid(k) {
+      k = Math.max(0, Math.min(1, k));
+      scene.background.copy(BG).lerp(VOID, k);
+      scene.fog.color.copy(scene.background);
+      floorMat.color.setScalar(1 - k);
+      hemi.intensity = 0.75 * (1 - 0.8 * k);
+      sun.intensity = 0.7 * (1 - 0.6 * k);
+      spot.intensity = 1.6 * k;
+    }
+
     const api = {
+      setVoid,
       setErasers, setHand, render, pick, project, eraserDepth, addFrameHook,
       eraserObject: (i) => (eraserViews[i] ? eraserViews[i].group : null),
       scene, camera, renderer,
