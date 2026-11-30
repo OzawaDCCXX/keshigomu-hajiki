@@ -101,6 +101,10 @@
   let online = null;     // オンライン対戦（#23）のとき { local: 自分が受け持つプレイヤー }。それ以外は null
   let turnNo = 0;        // はじいた回数（オンライン対戦で、打ち終わりの位置合わせを取り違えないように使う）
   let pendingSettle = null; // 相手から先に届いた打ち終わりの位置 { turnNo, state }
+  // はじき落としは3本先取（#33）。穢れは次の本へ引き継ぐ
+  const SERIES_WIN = 3;
+  let wins = [0, 0];
+  let lastLoser = 0;
   let mode = 'classic';  // あそびかた：'classic' はじき落とし / 'jintori' 陣取り（消す）（#25）
 
   function isCpuTurn() {
@@ -175,6 +179,7 @@
 
   // opts = { weak: [弱点の場所, 弱点の場所], first: 先手 }（オンライン対戦のとき。ふだんは省略）
   function resetGame(opts = {}) {
+    const carried = opts.keepBlack ? jin.black.slice() : null; // 3本先取の続きなら穢れを引き継ぐ
     erasers.forEach((b) => Composite.remove(engine.world, b));
     fx.clear();
     fx.clearWeak();
@@ -186,7 +191,8 @@
     view.setErasers(erasers);
     erasers.forEach((b, i) => fx.attachWeak(i, b.plugin.weak, view.eraserDepth(b.plugin.type)));
     // 落書きと黒ずみ・黒滅は、はじき落としにも入れる（#29）。陣取りの決まりは陣取りだけ
-    jin.start(erasers, { full: isJintori() });
+    jin.start(erasers, { full: isJintori(), black: carried });
+    if (!isJintori()) jin.setSeries(`${wins[0]} - ${wins[1]}（${SERIES_WIN}本先取）`);
     turn = null;
     turnNo = 0;
     pendingSettle = null;
@@ -673,12 +679,12 @@
     const theirsFell = erasers[1 - current].plugin.fallen;
 
     if (mineFell && theirsFell) {
-      showResult('引き分け！');
+      roundEnd(undefined);
     } else if (theirsFell) {
-      showResult(`${PLAYERS[current].name}の勝ち！`, current, turn && turn.zesshou ? '絶消！' : undefined);
+      roundEnd(current, turn && turn.zesshou ? '絶消！' : turn && turn.liberate ? '黒滅！' : undefined);
     } else if (mineFell) {
       // 自分だけ落ちた（自滅）＝相手の勝ち
-      showResult(`${PLAYERS[1 - current].name}の勝ち！`, 1 - current, '自滅…');
+      roundEnd(1 - current, '自滅…');
     } else if (isJintori()) {
       // 陣取り：先生の採点を見せてから次の番へ。制限ターンが終わったら消した面積で勝負
       phase = 'grading';
@@ -872,6 +878,33 @@
     },
   };
 
+  // 1本の決着。陣取りは1本勝負、はじき落としは3本先取
+  function roundEnd(winner, note) {
+    if (isJintori()) {
+      if (winner === undefined) showResult('引き分け！');
+      else showResult(`${PLAYERS[winner].name}の勝ち！`, winner, note);
+      return;
+    }
+    if (winner !== undefined) {
+      wins[winner]++;
+      lastLoser = 1 - winner;
+    }
+    const score = `${wins[0]} - ${wins[1]}`;
+    jin.setSeries(`${score}（${SERIES_WIN}本先取）`);
+    const champ = wins.findIndex((w) => w >= SERIES_WIN);
+    if (champ >= 0) {
+      retryBtn.textContent = 'もう一度';
+      showResult(`${PLAYERS[champ].name}の勝ち！（${score}）`, champ, note);
+    } else {
+      retryBtn.textContent = '次の本へ';
+      if (winner === undefined) showResult(`引き分け（${score}）`);
+      else showResult(`${PLAYERS[winner].name}が1本！（${score}）`, winner, note);
+    }
+  }
+  function seriesOver() {
+    return isJintori() || wins.some((w) => w >= SERIES_WIN);
+  }
+
   function showResult(text, winner, note) {
     phase = 'over';
     window.dispatchEvent(new CustomEvent('keshigomu:result', { detail: { winner: winner === undefined ? -1 : winner } }));
@@ -898,12 +931,16 @@
 
   retryBtn.addEventListener('click', () => {
     // オンライン対戦では相手といっしょに始め直す（net.js が弱点と先手を決めて keshigomu:start を出す）
+    // 3本先取の途中なら次の本へ（穢れは引き継ぐ）。決着していたら0-0から始め直す
+    const next = !seriesOver();
     if (online) {
-      if (window.keshigomuNet) window.keshigomuNet.rematch();
+      if (window.keshigomuNet) window.keshigomuNet.rematch(next);
       resultTextEl.textContent = '相手と始め直しています…';
       return;
     }
-    resetGame();
+    if (!next) wins = [0, 0];
+    retryBtn.textContent = 'もう一度';
+    resetGame({ keepBlack: next, first: next ? lastLoser : 0 }); // 次の本は負けた側から
   });
 
   // オンライン対戦で相手との接続が切れた／相手が部屋を出た
@@ -940,7 +977,10 @@
       PLAYERS[0].name = cpu ? 'あなた' : 'プレイヤー1';
       PLAYERS[1].name = cpu ? cpu.name : 'プレイヤー2';
     }
-    resetGame(online ? { weak: evt.detail.online.weak, first: evt.detail.online.first } : {});
+    const next = !!evt.detail.next; // オンライン対戦の3本先取の続き
+    if (!next) wins = [0, 0];
+    retryBtn.textContent = 'もう一度';
+    resetGame(online ? { weak: evt.detail.online.weak, first: evt.detail.online.first, keepBlack: next } : {});
   });
 
   // 「消しゴムを選び直す」で選択画面に戻るとき
