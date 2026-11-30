@@ -24,10 +24,15 @@
     { name: 'プレイヤー2', color: '#3f7fd1', start: { x: DESK_RIGHT - 150, y: DESK.y } },
   ];
 
-  // ---- はじく強さ ----
-  const POWER_PER_PX = 0.11;   // 引いた距離1pxあたりの速度
-  const MAX_SPEED = 22;        // 速度の上限（強すぎる一撃を防ぐ）
-  const MAX_PULL = MAX_SPEED / POWER_PER_PX; // 上限に達する引き距離
+  // ---- はじく強さ（ゲージ式） ----
+  const MAX_SPEED = 22;            // パワー100%のときの速度
+  const MIN_PULL = 12;             // これより短いドラッグは向きを決めずに取り消し
+  const POWER_GAUGE_PERIOD = 1400; // パワーゲージが 0→最大→0 と1往復する時間（ミリ秒）
+
+  // ---- 回転（スピン） ----
+  const SPIN_GAUGE_PERIOD = 1600;  // 回転ゲージが1往復する時間（ミリ秒）
+  const MAX_SPIN = 0.25;           // 回転ゲージが端のときの回転の速さ（1フレームあたりのラジアン）
+  const SPIN_CURVE = 0.09;         // 回転で進む向きが曲がる度合い（0で曲がらない）
 
   // 「止まった」とみなす速さ
   const STOP_SPEED = 0.08;
@@ -76,6 +81,7 @@
   let phase = 'select';  // 'select' 消しゴム選び / 'aim' 狙っている / 'moving' 動いている / 'over' 決着
   let chosen = [TYPES[0], TYPES[0]]; // 各プレイヤーが選んだ消しゴムの種類
   let drag = null;       // ドラッグ中の情報 { pointerId, point }
+  let shot = null;       // 向きを決めた後のゲージ操作 { stage: 'power'|'spin', dir, power, t0 }
   let stillFrames = 0;   // 連続して止まっているフレーム数
 
   function makeEraser(i) {
@@ -103,15 +109,18 @@
     current = 0;
     phase = 'aim';
     drag = null;
+    shot = null;
     stillFrames = 0;
     resultEl.hidden = true;
     updateTurnLabel();
   }
 
   function updateTurnLabel() {
-    turnEl.textContent = phase === 'moving'
-      ? `${PLAYERS[current].name}がはじいた！`
-      : `${PLAYERS[current].name}の番`;
+    const name = PLAYERS[current].name;
+    if (phase === 'moving') turnEl.textContent = `${name}がはじいた！`;
+    else if (shot && shot.stage === 'power') turnEl.textContent = `${name}：タップでパワーを決める`;
+    else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
+    else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
     turnEl.classList.toggle('moving', phase === 'moving');
   }
@@ -125,13 +134,23 @@
     };
   }
 
-  // 引いた距離から、はじく速度ベクトルを求める（引いた向きの逆、上限つき）
-  function launchVelocity(body, point) {
+  // 引いた向きの逆向き（飛ぶ向き）の単位ベクトル。短すぎるときは null
+  function aimDirection(body, point) {
     const pull = Vector.sub(body.position, point);
-    const len = Vector.magnitude(pull);
-    if (len < 1) return { x: 0, y: 0 };
-    const capped = Math.min(len, MAX_PULL);
-    return Vector.mult(Vector.normalise(pull), capped * POWER_PER_PX);
+    if (Vector.magnitude(pull) < MIN_PULL) return null;
+    return Vector.normalise(pull);
+  }
+
+  // 往復するゲージの値。三角波で 0→1→0 をくり返す（offset は開始位置のずらし）
+  function triangle(elapsed, period, offset = 0) {
+    const f = (elapsed / period + offset) % 1;
+    return 1 - Math.abs(1 - 2 * f);
+  }
+  function powerValue(now) {           // 0〜1。0から始まる
+    return triangle(now - shot.t0, POWER_GAUGE_PERIOD);
+  }
+  function spinValue(now) {            // -1（左回り）〜1（右回り）。中央の0から右へ動き出す
+    return triangle(now - shot.t0, SPIN_GAUGE_PERIOD, 0.25) * 2 - 1;
   }
 
   // 指でも押しやすいよう、消しゴム本体より少し広い範囲（目印の輪）でつかめる
@@ -144,7 +163,7 @@
   }
 
   canvas.addEventListener('pointerdown', (evt) => {
-    if (phase !== 'aim' || drag) return;
+    if (phase !== 'aim' || drag || shot) return;
     const point = toWorld(evt);
     const mine = erasers[current];
     // 手番のプレイヤーの消しゴム（まわりの輪の中）を押したときだけドラッグ開始
@@ -161,7 +180,9 @@
       return;
     }
     // ドラッグしていないときは、つかめる消しゴムの上でカーソルを変える
-    if (phase === 'aim') {
+    if (shot) {
+      canvas.style.cursor = 'pointer';
+    } else if (phase === 'aim') {
       const over = canGrab(erasers[current], toWorld(evt));
       canvas.style.cursor = over ? 'grab' : 'default';
     } else {
@@ -169,29 +190,89 @@
     }
   });
 
-  function endDrag(evt, shoot) {
+  // ドラッグを離したら向きを固定し、パワーゲージを動かし始める
+  function endDrag(evt, ok) {
     if (!drag || evt.pointerId !== drag.pointerId) return;
-    const body = erasers[current];
-    const v = launchVelocity(body, toWorld(evt));
+    const dir = aimDirection(erasers[current], toWorld(evt));
     drag = null;
     canvas.style.cursor = 'default';
-    if (!shoot || Vector.magnitude(v) < 0.5) return; // ほとんど引いていなければ取り消し
-    Body.setVelocity(body, v);
-    // 少しだけ回転も加えて、消しゴムらしい動きにする
-    Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.04);
-    phase = 'moving';
-    stillFrames = 0;
+    if (!ok || !dir) return; // ほとんど引いていなければ取り消し
+    shot = { stage: 'power', dir, power: 0, t0: performance.now() };
     updateTurnLabel();
   }
 
   canvas.addEventListener('pointerup', (evt) => endDrag(evt, true));
   canvas.addEventListener('pointercancel', (evt) => endDrag(evt, false));
 
+  // ゲージを止める：1回目でパワー、2回目で回転が決まり、はじく
+  function stopGauge() {
+    if (!shot || phase !== 'aim') return;
+    const now = performance.now();
+    if (shot.stage === 'power') {
+      shot.power = powerValue(now);
+      shot.stage = 'spin';
+      shot.t0 = now;
+      updateTurnLabel();
+      return;
+    }
+    const spin = spinValue(now);
+    const body = erasers[current];
+    Body.setVelocity(body, Vector.mult(shot.dir, shot.power * MAX_SPEED));
+    Body.setAngularVelocity(body, spin * MAX_SPIN);
+    shot = null;
+    phase = 'moving';
+    stillFrames = 0;
+    updateTurnLabel();
+  }
+
+  // ゲージ操作をやめて、向きを決めるところからやり直す
+  function cancelShot() {
+    if (!shot) return;
+    shot = null;
+    updateTurnLabel();
+  }
+
+  // ゲージはページのどこをタップ・クリックしても止められる（ボタンの上は除く）
+  window.addEventListener('pointerdown', (evt) => {
+    if (!shot || evt.target.closest('button')) return;
+    if (evt.button === 2) { cancelShot(); return; } // 右クリックはやり直し
+    if (evt.button !== 0) return;
+    evt.preventDefault();
+    stopGauge();
+  });
+  canvas.addEventListener('contextmenu', (evt) => {
+    if (shot) evt.preventDefault();
+  });
+  window.addEventListener('keydown', (evt) => {
+    if (!shot) return;
+    if (evt.key === ' ' || evt.key === 'Enter') {
+      evt.preventDefault();
+      if (!evt.repeat) stopGauge();
+    } else if (evt.key === 'Escape') {
+      cancelShot();
+    }
+  });
+
   // ---- 毎フレームの判定 ----
   function isOffDesk(body) {
     const { x, y } = body.position;
     return x < DESK_LEFT || x > DESK_RIGHT || y < DESK_TOP || y > DESK_BOTTOM;
   }
+
+  // 回転している消しゴムは、回転の向きへ少しずつ進路が曲がる
+  // （右回りなら進行方向の右へ、左回りなら左へ。回転が弱まると曲がりも弱まる）
+  Events.on(engine, 'beforeUpdate', () => {
+    if (phase !== 'moving' || SPIN_CURVE === 0) return;
+    erasers.forEach((b) => {
+      if (b.plugin.fallen || b.speed < STOP_SPEED) return;
+      const turn = b.angularVelocity * SPIN_CURVE;
+      if (turn === 0) return;
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      const v = b.velocity;
+      Body.setVelocity(b, { x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos });
+    });
+  });
 
   Events.on(engine, 'afterUpdate', () => {
     if (phase !== 'moving') return;
@@ -241,6 +322,7 @@
   function showResult(text, winner, note) {
     phase = 'over';
     drag = null;
+    shot = null;
     resultTextEl.textContent = note ? `${note} ${text}` : text;
     resultTextEl.style.color = winner === undefined ? '#fff' : PLAYERS[winner].color;
     turnEl.textContent = '決着！';
@@ -261,6 +343,7 @@
   window.addEventListener('keshigomu:select', () => {
     phase = 'select';
     drag = null;
+    shot = null;
     resultEl.hidden = true;
   });
 
@@ -282,11 +365,10 @@
       ctx.restore();
     }
 
-    // ドラッグ中：引いている線と、飛ぶ向き・強さの矢印
+    // ドラッグ中：引いている線と、飛ぶ向きの矢印（強さはこの後のゲージで決める）
     if (drag && phase === 'aim') {
       const b = erasers[current];
-      const v = launchVelocity(b, drag.point);
-      const ratio = Vector.magnitude(v) / MAX_SPEED; // 0〜1
+      const dir = aimDirection(b, drag.point);
       const from = b.position;
 
       // 引っぱっている線（点線）
@@ -300,21 +382,22 @@
       ctx.stroke();
       ctx.restore();
 
-      if (ratio > 0.02) {
-        const dir = Vector.normalise(v);
-        const len = 40 + ratio * 160;
-        const to = Vector.add(from, Vector.mult(dir, len));
-        // 強さで色を変える（黄→赤。上限で真っ赤）
-        const color = ratio >= 0.999 ? '#ff2a2a' : `hsl(${50 - ratio * 45}, 95%, 55%)`;
-        drawArrow(ctx, from, to, color, 6 + ratio * 4);
-
-        ctx.save();
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 16px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`強さ ${Math.round(ratio * 100)}%`, to.x, to.y - 14);
-        ctx.restore();
+      if (dir) {
+        const to = Vector.add(from, Vector.mult(dir, 120));
+        drawArrow(ctx, from, to, 'rgba(255,255,255,0.9)', 6);
       }
+    }
+
+    // ゲージ操作中：固定した向きの矢印（長さ＝パワー）とゲージ
+    if (shot && phase === 'aim') {
+      const now = performance.now();
+      const power = shot.stage === 'power' ? powerValue(now) : shot.power;
+      const spin = shot.stage === 'spin' ? spinValue(now) : 0;
+      const b = erasers[current];
+      const from = b.position;
+      const to = Vector.add(from, Vector.mult(shot.dir, 40 + power * 160));
+      drawArrow(ctx, from, to, powerColor(power), 6 + power * 4);
+      drawGauges(ctx, power, spin);
     }
 
     // 消しゴムの模様と「1」「2」を書く
@@ -332,6 +415,62 @@
       ctx.restore();
     });
   });
+
+  // パワーで色を変える（黄→赤。最大付近で真っ赤）
+  function powerColor(ratio) {
+    return ratio >= 0.97 ? '#ff2a2a' : `hsl(${50 - ratio * 45}, 95%, 55%)`;
+  }
+
+  // 机の下の余白に、パワーゲージと回転ゲージを描く
+  const GAUGE = { x: WIDTH / 2 - 180, w: 360, h: 18, powerY: 488, spinY: 516 };
+  function drawGauges(ctx, power, spin) {
+    const { x, w, h } = GAUGE;
+    const active = shot.stage;
+    ctx.save();
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+
+    // パワー：左から右へ伸びるバー
+    let y = GAUGE.powerY;
+    ctx.globalAlpha = active === 'power' ? 1 : 0.75;
+    drawTrack(ctx, x, y, w, h);
+    ctx.fillStyle = powerColor(power);
+    ctx.fillRect(x, y, w * power, h);
+    ctx.fillStyle = '#3a2f25';
+    ctx.textAlign = 'right';
+    ctx.fillText('パワー', x - 10, y + h / 2);
+    ctx.textAlign = 'left';
+    ctx.fillText(`${Math.round(power * 100)}%`, x + w + 10, y + h / 2);
+
+    // 回転：中央から左右へ動くカーソル（パワーを決めるまでは薄く表示）
+    y = GAUGE.spinY;
+    ctx.globalAlpha = active === 'spin' ? 1 : 0.35;
+    drawTrack(ctx, x, y, w, h);
+    const cx = x + w / 2;
+    const px = cx + spin * (w / 2);
+    ctx.fillStyle = spin < 0 ? '#7c5cd6' : '#d6a23a';
+    ctx.fillRect(Math.min(cx, px), y, Math.abs(px - cx), h);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 1, y - 3, 2, h + 6); // 中央（回転なし）の目印
+    ctx.fillStyle = '#3a2f25';
+    ctx.fillRect(px - 3, y - 5, 6, h + 10); // カーソル
+    ctx.textAlign = 'right';
+    ctx.fillText('回転', x - 10, y + h / 2);
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('↺ 左回り', x, y + h + 12);
+    ctx.textAlign = 'right';
+    ctx.fillText('右回り ↻', x + w, y + h + 12);
+    ctx.restore();
+  }
+
+  function drawTrack(ctx, x, y, w, h) {
+    ctx.fillStyle = 'rgba(58,47,37,0.35)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#3a2f25';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+  }
 
   function drawArrow(ctx, from, to, color, width) {
     const angle = Math.atan2(to.y - from.y, to.x - from.x);
@@ -363,6 +502,7 @@
     engine,
     get erasers() { return erasers; },
     get phase() { return phase; },
+    get shot() { return shot; },
     get current() { return current; },
   };
 })();
