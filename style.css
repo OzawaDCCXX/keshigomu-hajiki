@@ -52,9 +52,13 @@ h1 { margin: 0 0 4px; font-size: 1.6rem; }
 /* 3Dの上に重ねる入力・ゲージ用のキャンバス */
 #game {
   position: absolute;
-  inset: 0;
+  /* 3Dの絵（#view3d）と同じ大きさに重ねる。スマホでは得点表示が下に入りステージが縦にのびるので、
+     height: 100% だと縦に引きのばされて矢印などが消しゴムからずれる */
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 900 / 560;
   background: transparent;
 }
 
@@ -225,9 +229,13 @@ canvas {
 /* 演出用のキャンバス。操作のじゃまをしないよう、クリックは下へ通す */
 .fx-canvas {
   position: absolute;
-  inset: 0;
+  /* 3Dの絵（#view3d）と同じ大きさに重ねる。スマホでは得点表示が下に入りステージが縦にのびるので、
+     height: 100% だと縦に引きのばされて矢印などが消しゴムからずれる */
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 900 / 560;
   background: transparent;
   pointer-events: none;
   z-index: 2;
@@ -567,9 +575,13 @@ canvas {
 /* ---- 陣取り（消す）モード（#25） ---- */
 .jin-canvas {
   position: absolute;
-  inset: 0;
+  /* 3Dの絵（#view3d）と同じ大きさに重ねる。スマホでは得点表示が下に入りステージが縦にのびるので、
+     height: 100% だと縦に引きのばされて矢印などが消しゴムからずれる */
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 900 / 560;
   background: transparent;
   pointer-events: none;
   z-index: 3;
