@@ -303,7 +303,8 @@
     return Math.floor(Math.random() * 8); // main.js の弱点の候補（8か所）のどれか
   }
 
-  function hostStart(guestPick) {
+  // next = true なら3本先取の続きの1本（#33）。穢れや勝ち数は main.js が引き継ぐ
+  function hostStart(guestPick, next = false) {
     round++;
     const msg = {
       t: 'start', to: peer, round,
@@ -311,6 +312,7 @@
       weak: [randomWeakIndex(), randomWeakIndex()],
       first: (round - 1) % 2, // 試合ごとに先手を交代
       mode: window.keshigomuSelect.myMode, // あそびかたは部屋をつくった側のものにそろえる（#31）
+      next,
     };
     send(msg);
     beginMatch(msg);
@@ -331,6 +333,7 @@
       picks: msg.picks,
       cpu: null,
       mode: msg.mode || 'classic',
+      next: !!msg.next,
       online: { local, weak: msg.weak, first: msg.first },
     });
   }
@@ -371,7 +374,7 @@
         break;
       case 'rematch':
         // 同時に押されたときに2回始め直さないよう、今の試合あての頼みだけ受ける
-        if (conn.role === 'host' && inMatch && msg.round === round) hostStart(guestPick);
+        if (conn.role === 'host' && inMatch && msg.round === round) hostStart(guestPick, !!msg.next);
         break;
       case 'bye':
         if (inMatch) lost('相手が部屋を出ました');
@@ -408,10 +411,10 @@
       send(msg);
     },
     // 「もう一度」：ホストならすぐ始め、ゲストならホストに頼む
-    rematch() {
+    rematch(next = false) {
       if (!inMatch || !peer) return;
-      if (local === 0) hostStart(guestPick);
-      else send({ t: 'rematch', to: peer, round });
+      if (local === 0) hostStart(guestPick, next);
+      else send({ t: 'rematch', to: peer, round, next });
     },
   };
 

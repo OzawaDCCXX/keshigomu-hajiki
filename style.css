@@ -790,5 +790,6 @@ canvas {
 }
 
 /* はじき落としでは得点表示を出さず、黒ずみメーターだけ出す（#29） */
-.jin-hud.lite .jin-score, .jin-hud.lite .jin-left, .jin-hud.lite .jin-bar { display: none; }
+.jin-hud.lite .jin-score, .jin-hud.lite .jin-bar { display: none; }
+.jin-hud.lite .jin-left { grid-column: 1 / -1; text-align: center; } /* 3本先取の勝ち数（#33） */
 .jin-hud.lite { padding: 6px 10px; }

@@ -71,6 +71,7 @@
     let timers = [];
     let black = [0, 0];                   // 消しゴムの黒ずみ（0 真っ白 〜 1 真っ黒）
     let bodies = [];                      // 今の試合の消しゴム
+    let seriesText = '';                  // はじき落としの3本先取の勝ち数の表示
 
     // ---- 落書きの絵（キャンバス） ----
     const doodle = document.createElement('canvas');   // 鉛筆の落書き（消すと透明になる）
@@ -532,7 +533,7 @@
       bar1.style.width = `${shown[0]}%`;
       bar2.style.width = `${shown[1]}%`;
       const left = Math.max(0, turnsEach * 2 - shotsDone);
-      hudLeft.textContent = left > 0 ? `のこり ${left} 回` : '最後の採点';
+      hudLeft.textContent = !full ? seriesText : left > 0 ? `のこり ${left} 回` : '最後の採点';
       updateBlackHud();
     }
     function updateBlackHud() {
@@ -809,7 +810,7 @@
       sheet.visible = true;
       kasuMesh.visible = full;
       hud.hidden = false;
-      black = [0, 0];
+      black = opts.black ? opts.black.slice() : [0, 0]; // 3本先取では穢れを次の本へ引き継ぐ（#33）
       bodies = erasers;
       erasers.forEach((b) => {
         b.plugin.kasu = 0;
@@ -1215,6 +1216,7 @@
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用
       get active() { return active; },
       get full() { return full; },
+      setSeries(text) { seriesText = text; updateHud(); },
       get busy() { return !!slow; },
       get shotsLeft() { return turnsEach * 2 - shotsDone; },
       get scores() { return [pct(cells[0]), pct(cells[1])]; },
