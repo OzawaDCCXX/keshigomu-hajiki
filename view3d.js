@@ -271,8 +271,12 @@
             axis: new THREE.Vector3(dir.y / len, 0, -dir.x / len), // 進む向きに対して横の軸で前に転がる
           };
         }
+        // 陣取りモードで消しカスを吸収すると大きくなる（main.js の plugin.scale）。見た目は少しずつ追いつかせる
+        const target = b.plugin.scale || 1;
+        v.scale = v.scale ? v.scale + (target - v.scale) * 0.25 : target;
+        v.group.scale.setScalar(v.scale);
         if (!v.fall) {
-          v.group.position.set(b.position.x - WIDTH / 2, v.depth / 2, b.position.y - HEIGHT / 2);
+          v.group.position.set(b.position.x - WIDTH / 2, (v.depth * v.scale) / 2, b.position.y - HEIGHT / 2);
           v.group.quaternion.setFromAxisAngle(UP, -b.angle);
           return;
         }
@@ -283,7 +287,7 @@
         const k = t / tLand; // 0（落ちはじめ）〜1（床に着いた）
         v.group.position.set(
           f.x + f.vx * t - WIDTH / 2,
-          v.depth / 2 - 0.5 * FALL_G * t * t,
+          (v.depth * v.scale) / 2 - 0.5 * FALL_G * t * t,
           f.y + f.vy * t - HEIGHT / 2,
         );
         // 机のふちから前のめりに半回転して、裏返しで床に着く
