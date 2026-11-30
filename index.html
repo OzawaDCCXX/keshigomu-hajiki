@@ -8,23 +8,30 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%B5%B6%E6%B6%88&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
   <header>
     <h1>消しゴムはじき</h1>
     <p id="turn" class="turn" hidden>プレイヤー1の番</p>
+    <!-- CPU対戦の相手の顔とセリフ（cpu.js） -->
+    <div id="cpu-talk" class="cpu-talk" hidden>
+      <span class="cpu-face"></span>
+      <span class="cpu-bubble"><span class="cpu-name"></span><span class="cpu-line"></span></span>
+    </div>
   </header>
 
   <section id="select" class="select" hidden>
+    <h2>だれと対戦する？</h2>
+    <div id="opponents" class="opponents"></div>
     <h2>消しゴムを選ぼう</h2>
     <div class="pickers">
       <div class="picker p1" data-player="0">
-        <h3>プレイヤー1</h3>
+        <h3 id="p1-title">プレイヤー1</h3>
         <div class="choices"></div>
       </div>
       <div class="picker p2" data-player="1">
-        <h3>プレイヤー2</h3>
+        <h3 id="p2-title">プレイヤー2</h3>
         <div class="choices"></div>
       </div>
     </div>
@@ -45,17 +52,18 @@
     </div>
   </main>
 
-  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、手が指ではじきます。回転ゲージの間は、机の上に曲がっていく予想コースと回る向きの矢印が出ます。中央ならまっすぐ、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。ふつうに当てただけでは一撃で落ちません。消しゴムの赤く光る所は弱点です。パワーを最大（真っ赤）にして相手の弱点に当てると、必殺「絶消」で相手を大きく吹き飛ばせます。</p>
+  <p id="help" class="help" hidden>① 自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。② 往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。③ 左右に動く回転ゲージを止めて回転を決めると、手が指ではじきます。回転ゲージの間は、机の上に曲がっていく予想コースと回る向きの矢印が出ます。中央ならまっすぐ、右寄りなら右回りで右へ、左寄りなら左回りで左へ曲がります。右クリックか Esc でやり直せます。相手を机から落としたら勝ちです。CPU対戦では、相手も同じようにゲージを止めてはじきます。ふつうに当てただけでは一撃で落ちません。消しゴムの赤く光る所は弱点です。パワーを最大（真っ赤）にして相手の弱点に当てると、必殺「絶消」で相手を大きく吹き飛ばせます。</p>
 
   <!-- Matter.js（物理演算ライブラリ）をCDNから読み込む。バージョンは固定 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.20.0/matter.min.js"></script>
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=14"></script>
-  <script src="view3d.js?v=14"></script>
-  <script src="effects.js?v=14"></script>
-  <script src="main.js?v=14"></script>
-  <script src="select.js?v=14"></script>
+  <script src="erasers.js?v=15"></script>
+  <script src="view3d.js?v=15"></script>
+  <script src="effects.js?v=15"></script>
+  <script src="main.js?v=15"></script>
+  <script src="cpu.js?v=15"></script>
+  <script src="select.js?v=15"></script>
 </body>
 </html>

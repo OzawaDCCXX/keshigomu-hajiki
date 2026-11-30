@@ -2,7 +2,7 @@
 // 机の上で消しゴムをはじき合い、相手を机の外に落としたら勝ち。
 // 物理演算は真上から見た2D（Matter.js）で行い、見た目は view3d.js が Three.js で立体的に描く。
 // ゲージや矢印などの表示は、3Dの上に重ねたキャンバス（オーバーレイ）に描く。
-// 消しゴムの種類は erasers.js、選択画面は select.js にある。
+// 消しゴムの種類は erasers.js、選択画面は select.js、CPU対戦の相手は cpu.js にある。
 
 (() => {
   'use strict';
@@ -94,6 +94,12 @@
   let stillFrames = 0;   // 連続して止まっているフレーム数
   let turn = null;       // はじいた後のターンの情報 { player, maxPower, contact, zesshou }
   let resultTimer = 0;   // 勝利演出の後に結果を出すタイマー
+  let cpuPlayer = -1;    // CPUが受け持つプレイヤー（-1 = ふたりで対戦。CPU対戦ではプレイヤー2 = 1）
+  let matchId = 0;       // 試合ごとの番号（CPUが前の試合の操作を続けてしまわないように使う）
+
+  function isCpuTurn() {
+    return current === cpuPlayer;
+  }
 
   // 演出（effects.js）
   const fx = window.createKeshigomuEffects({ stage: document.getElementById('stage'), view, WIDTH, HEIGHT });
@@ -147,12 +153,17 @@
     flick = null;
     stillFrames = 0;
     resultEl.hidden = true;
+    matchId++;
     updateTurnLabel();
   }
 
   function updateTurnLabel() {
     const name = PLAYERS[current].name;
     if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
+    else if (isCpuTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
+    else if (isCpuTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
+    else if (isCpuTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
+    else if (isCpuTurn()) turnEl.textContent = `${name}の番（考え中…）`;
     else if (shot && shot.stage === 'power') turnEl.textContent = `${name}：タップでパワーを決める`;
     else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
     else turnEl.textContent = `${name}の番`;
@@ -199,7 +210,7 @@
   }
 
   canvas.addEventListener('pointerdown', (evt) => {
-    if (phase !== 'aim' || drag || shot) return;
+    if (phase !== 'aim' || drag || shot || isCpuTurn()) return;
     const point = toWorld(evt);
     const mine = erasers[current];
     // 手番のプレイヤーの消しゴム（まわりの輪の中）を押したときだけドラッグ開始
@@ -216,7 +227,9 @@
       return;
     }
     // ドラッグしていないときは、つかめる消しゴムの上でカーソルを変える
-    if (shot) {
+    if (isCpuTurn()) {
+      canvas.style.cursor = 'default';
+    } else if (shot) {
       canvas.style.cursor = 'pointer';
     } else if (phase === 'aim') {
       const over = canGrab(erasers[current], toWorld(evt));
@@ -301,7 +314,7 @@
 
   // ゲージはページのどこをタップ・クリックしても止められる（ボタンの上は除く）
   window.addEventListener('pointerdown', (evt) => {
-    if (!shot || evt.target.closest('button')) return;
+    if (!shot || isCpuTurn() || evt.target.closest('button')) return;
     if (evt.button === 2) { cancelShot(); return; } // 右クリックはやり直し
     if (evt.button !== 0) return;
     evt.preventDefault();
@@ -311,7 +324,7 @@
     if (shot) evt.preventDefault();
   });
   window.addEventListener('keydown', (evt) => {
-    if (!shot) return;
+    if (!shot || isCpuTurn()) return;
     if (evt.key === ' ' || evt.key === 'Enter') {
       evt.preventDefault();
       if (!evt.repeat) stopGauge();
@@ -330,8 +343,14 @@
   // （右回りなら進行方向の右へ、左回りなら左へ。回転が弱まると曲がりも弱まる）
   Events.on(engine, 'beforeUpdate', () => {
     if (phase === 'flick' && flick && !flick.hit && performance.now() - flick.t0 >= FLICK_HIT) hitEraser();
-    if (phase !== 'moving' || SPIN_CURVE === 0) return;
-    erasers.forEach((b) => {
+    if (phase !== 'moving') return;
+    curveBySpin(erasers);
+  });
+
+  // CPUの先読み（simulateShot）でも同じ決まりを使うので、関数に分けてある
+  function curveBySpin(bodies) {
+    if (SPIN_CURVE === 0) return;
+    bodies.forEach((b) => {
       if (b.plugin.fallen || b.speed < STOP_SPEED) return;
       const turn = b.angularVelocity * SPIN_CURVE;
       if (turn === 0) return;
@@ -340,7 +359,7 @@
       const v = b.velocity;
       Body.setVelocity(b, { x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos });
     });
-  });
+  }
 
   // ---- 弱点と絶消（#17） ----
   // はじいた消しゴムが相手に最初に当たった瞬間だけ調べる。
@@ -349,17 +368,23 @@
     if (phase !== 'moving' || !turn || turn.contact) return;
     const attacker = erasers[turn.player];
     const target = erasers[1 - turn.player];
-    for (const pair of evt.pairs) {
+    const point = firstContact(evt.pairs, turn, attacker, target);
+    if (point) startZesshou(attacker, target, point);
+  });
+
+  // はじいた消しゴムと相手が初めて当たったら st.contact を立て、絶消になる当たり方ならその点を返す
+  function firstContact(pairs, st, attacker, target) {
+    for (const pair of pairs) {
       const a = pair.bodyA.parent;
       const b = pair.bodyB.parent;
       if (!((a === attacker && b === target) || (a === target && b === attacker))) continue;
-      turn.contact = true;
-      if (!turn.maxPower) return;
+      st.contact = true;
+      if (!st.maxPower) return null;
       const point = contactPoint(pair.collision);
-      if (point && isWeakHit(target, point)) startZesshou(attacker, target, point);
-      return;
+      return point && isWeakHit(target, point) ? point : null;
     }
-  });
+    return null;
+  }
 
   // ぶつかった点（めり込んだ頂点の平均）
   function contactPoint(collision) {
@@ -385,23 +410,32 @@
   function startZesshou(attacker, target, point) {
     turn.zesshou = true;
     runner.enabled = false;
-    const away = Vector.normalise(Vector.sub(target.position, attacker.position));
-    const along = attacker.speed > 0.1 ? Vector.normalise(attacker.velocity) : away;
-    const dir = Vector.normalise(Vector.add(away, along));
+    const dir = zesshouDir(attacker, target);
     fx.zesshou({
       at: point,
       target,
       freezeMs: ZESSHOU_FREEZE,
       onRelease: () => {
-        target.frictionAir = ZESSHOU_AIR;
-        Body.setVelocity(target, Vector.mult(dir, ZESSHOU_SPEED));
-        Body.setAngularVelocity(target, (Math.random() < 0.5 ? -1 : 1) * 0.35);
-        // はじいた側は反動でほぼ止まる（一緒に落ちて引き分けにならないように）
-        Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
-        Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
+        zesshouLaunch(attacker, target, dir);
         runner.enabled = true;
       },
     });
+  }
+
+  // 吹き飛ぶ向き（相手から見て、はじいた消しゴムの反対側と進んできた向きの間）
+  function zesshouDir(attacker, target) {
+    const away = Vector.normalise(Vector.sub(target.position, attacker.position));
+    const along = attacker.speed > 0.1 ? Vector.normalise(attacker.velocity) : away;
+    return Vector.normalise(Vector.add(away, along));
+  }
+
+  function zesshouLaunch(attacker, target, dir) {
+    target.frictionAir = ZESSHOU_AIR;
+    Body.setVelocity(target, Vector.mult(dir, ZESSHOU_SPEED));
+    Body.setAngularVelocity(target, (Math.random() < 0.5 ? -1 : 1) * 0.35);
+    // はじいた側は反動でほぼ止まる（一緒に落ちて引き分けにならないように）
+    Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
+    Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
   }
 
   // ---- 一撃で落ちないための調整（#18） ----
@@ -409,7 +443,10 @@
   // 空気抵抗を強める（勢いよく飛び出して、ふちの手前でぐっと止まる）。絶消のときはかけない
   function limitKnock() {
     if (!turn || turn.zesshou) return;
-    const t = erasers[1 - turn.player];
+    limitKnockOf(erasers[1 - turn.player]);
+  }
+
+  function limitKnockOf(t) {
     if (t.plugin.fallen) return;
     t.plugin.travel += Vector.magnitude(Vector.sub(t.position, t.plugin.lastPos));
     t.plugin.lastPos = { x: t.position.x, y: t.position.y };
@@ -432,19 +469,10 @@
     if (phase !== 'moving') return;
     limitKnock();
 
-    // 中心が机の外に出たら「落ちた」
-    erasers.forEach((b) => {
-      if (!b.plugin.fallen && isOffDesk(b)) {
-        b.plugin.fallen = true;
-        // 落ちた消しゴムは他とぶつからないようにし、床へ落ちたように見せる
-        b.collisionFilter.mask = 0;
-      }
-    });
+    markFallen(erasers);
 
     // 机に残っている消しゴムがすべて止まるまで待つ
-    const moving = erasers.some((b) => !b.plugin.fallen
-      && (b.speed > STOP_SPEED || Math.abs(b.angularSpeed) > STOP_ANGULAR));
-    stillFrames = moving ? 0 : stillFrames + 1;
+    stillFrames = anyMoving(erasers) ? 0 : stillFrames + 1;
     if (stillFrames < 10) return;
 
     // 落ちたものも含め、すべてその場で止める
@@ -455,6 +483,22 @@
     });
     finishTurn();
   });
+
+  // 中心が机の外に出たら「落ちた」
+  function markFallen(bodies) {
+    bodies.forEach((b) => {
+      if (!b.plugin.fallen && isOffDesk(b)) {
+        b.plugin.fallen = true;
+        // 落ちた消しゴムは他とぶつからないようにし、床へ落ちたように見せる
+        b.collisionFilter.mask = 0;
+      }
+    });
+  }
+
+  function anyMoving(bodies) {
+    return bodies.some((b) => !b.plugin.fallen
+      && (b.speed > STOP_SPEED || Math.abs(b.angularSpeed) > STOP_ANGULAR));
+  }
 
   function finishTurn() {
     const mineFell = erasers[current].plugin.fallen;
@@ -475,8 +519,127 @@
     }
   }
 
+  // ---- CPUの先読み ----
+  // 今の盤面を別の物理世界に写して、「この向き・パワー・回転ではじいたらどうなるか」を最後まで計算する。
+  // 本物の試合と同じ決まり（回転で曲がる・一撃で落ちない・弱点で絶消）を使う。
+  // CPUはこの結果を見てはじき方を選ぶが、実際にはじくときは人間と同じくゲージを止めて打つ。
+  const simEngine = Engine.create();
+  simEngine.gravity.x = 0;
+  simEngine.gravity.y = 0;
+  let simState = null;
+  Events.on(simEngine, 'collisionStart', (evt) => {
+    const st = simState;
+    if (!st || st.contact) return;
+    const point = firstContact(evt.pairs, st, st.bodies[st.player], st.bodies[1 - st.player]);
+    if (point) {
+      st.zesshou = true;
+      st.zesshouDir = zesshouDir(st.bodies[st.player], st.bodies[1 - st.player]);
+    }
+  });
+
+  function cloneEraser(src) {
+    const t = src.plugin.type;
+    const b = Bodies.rectangle(src.position.x, src.position.y, t.w, t.h, {
+      chamfer: { radius: t.chamfer },
+      density: t.density,
+      friction: 0.2,
+      frictionAir: t.frictionAir,
+      restitution: t.restitution,
+      angle: src.angle,
+    });
+    b.plugin.type = t;
+    b.plugin.weak = src.plugin.weak;
+    b.plugin.fallen = src.plugin.fallen;
+    b.plugin.travel = 0;
+    b.plugin.lastPos = { x: src.position.x, y: src.position.y };
+    return b;
+  }
+
+  // player の消しゴムを dir（単位ベクトル）・power 0〜1・spin -1〜1 ではじいたときの結果
+  function simulateShot(player, dir, power, spin) {
+    Composite.clear(simEngine.world, false);
+    Matter.Pairs.clear(simEngine.pairs);
+    const bodies = erasers.map(cloneEraser);
+    Composite.add(simEngine.world, bodies);
+    const st = { player, bodies, maxPower: power >= MAX_POWER, contact: false, zesshou: false, zesshouDir: null };
+    simState = st;
+    const me = bodies[player];
+    const them = bodies[1 - player];
+    Body.setVelocity(me, Vector.mult(dir, power * MAX_SPEED));
+    Body.setAngularVelocity(me, spin * MAX_SPIN);
+    let still = 0;
+    let launched = false;
+    let steps = 0;
+    for (; steps < 900 && still < 10; steps++) {
+      curveBySpin(bodies);
+      Engine.update(simEngine, 1000 / 60);
+      if (st.zesshou && !launched) {
+        launched = true;
+        zesshouLaunch(me, them, st.zesshouDir);
+      } else if (!st.zesshou) {
+        limitKnockOf(them);
+      }
+      markFallen(bodies);
+      still = anyMoving(bodies) ? 0 : still + 1;
+    }
+    simState = null;
+    return {
+      contact: st.contact,
+      zesshou: st.zesshou,
+      selfFell: me.plugin.fallen,
+      targetFell: them.plugin.fallen,
+      self: { x: me.position.x, y: me.position.y, angle: me.angle },
+      target: { x: them.position.x, y: them.position.y, angle: them.angle },
+      steps,
+    };
+  }
+
+  // 消しゴムの中心から机のふちまでのいちばん近い距離
+  function edgeDistance(p) {
+    return Math.min(p.x - DESK_LEFT, DESK_RIGHT - p.x, p.y - DESK_TOP, DESK_BOTTOM - p.y);
+  }
+
+  // cpu.js が使う操作口。CPUも人間と同じ手順（向き→パワーゲージ→回転ゲージ）でしかはじけない
+  window.keshigomuAI = {
+    get matchId() { return matchId; },
+    get cpuPlayer() { return cpuPlayer; },
+    // CPUがはじき方を考え始めてよい状態か
+    get ready() { return phase === 'aim' && isCpuTurn() && !drag && !shot && !flick; },
+    get phase() { return phase; },
+    get stage() { return shot ? shot.stage : null; },
+    get gaugeT0() { return shot ? shot.t0 : 0; },
+    get erasers() { return erasers; },
+    POWER_GAUGE_PERIOD,
+    SPIN_GAUGE_PERIOD,
+    MAX_POWER,
+    simulate: simulateShot,
+    edgeDistance,
+    // 引っぱっている指の位置（手と点線が人間のときと同じように出る）
+    setDrag(point) {
+      if (phase !== 'aim' || !isCpuTurn() || shot) return false;
+      drag = point ? { pointerId: 'cpu', point } : null;
+      updateTurnLabel();
+      return true;
+    },
+    // 指をはなして向きを決め、パワーゲージを動かし始める
+    release(dir) {
+      if (phase !== 'aim' || !isCpuTurn() || shot) return false;
+      drag = null;
+      shot = { stage: 'power', dir, power: 0, t0: performance.now() };
+      updateTurnLabel();
+      return true;
+    },
+    // ゲージを止める（そのときゲージが指している値になる）
+    stopGauge() {
+      if (!isCpuTurn()) return false;
+      stopGauge();
+      return true;
+    },
+  };
+
   function showResult(text, winner, note) {
     phase = 'over';
+    window.dispatchEvent(new CustomEvent('keshigomu:result', { detail: { winner: winner === undefined ? -1 : winner } }));
     drag = null;
     shot = null;
     resultTextEl.textContent = note ? `${note} ${text}` : text;
@@ -501,8 +664,13 @@
   retryBtn.addEventListener('click', resetGame);
 
   // 選択画面（select.js）で「対戦スタート」が押されたら、選んだ消しゴムで始める
+  // detail = { picks: [消しゴムの種類, 消しゴムの種類], cpu: CPUキャラ（ふたりで対戦なら null） }
   window.addEventListener('keshigomu:start', (evt) => {
-    chosen = evt.detail.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
+    const { picks, cpu } = evt.detail;
+    chosen = picks.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
+    cpuPlayer = cpu ? 1 : -1;
+    PLAYERS[0].name = cpu ? 'あなた' : 'プレイヤー1';
+    PLAYERS[1].name = cpu ? cpu.name : 'プレイヤー2';
     resetGame();
   });
 
@@ -511,6 +679,7 @@
     fx.clear();
     clearTimeout(resultTimer);
     phase = 'select';
+    matchId++;
     drag = null;
     shot = null;
     flick = null;

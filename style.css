@@ -363,3 +363,89 @@ canvas {
     -2px -2px 0 #1a0f08, 2px -2px 0 #1a0f08, -2px 2px 0 #1a0f08, 2px 2px 0 #1a0f08,
     0 0 3px #1a0f08, 0 3px 10px rgba(0, 0, 0, .7);
 }
+
+/* ---- 対戦相手の選択（#20） ---- */
+.opponents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.opponent {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  grid-template-areas:
+    "face level"
+    "face name"
+    "desc desc";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 10px;
+  border: 2px solid #e4dccd;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.opponent:hover { border-color: #c9b28f; }
+.opponent[aria-pressed="true"] { border-color: var(--ink); background: #fff7e0; box-shadow: 0 0 0 2px #ffd23f inset; }
+.opp-face { grid-area: face; width: 56px; height: 56px; }
+.opp-face svg, .cpu-face svg { display: block; width: 100%; height: 100%; }
+.opp-two {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--p1) 50%, var(--p2) 50%);
+  color: #fff;
+  font-weight: 900;
+  font-size: 1.2rem;
+}
+.opp-level { grid-area: level; font-size: .8rem; font-weight: bold; color: #a0784a; align-self: end; }
+.opp-name { grid-area: name; font-weight: bold; font-size: 1.05rem; align-self: start; }
+.opp-desc { grid-area: desc; margin-top: 6px; font-size: .82rem; line-height: 1.45; }
+
+/* ---- 対戦中のCPUの顔とセリフ ---- */
+.cpu-talk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 10px;
+  max-width: 560px;
+}
+.cpu-face {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--p2);
+  overflow: hidden;
+}
+.cpu-bubble {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 14px;
+  border-radius: 14px;
+  background: #fff;
+  border: 2px solid var(--p2);
+  text-align: left;
+}
+.cpu-bubble::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  margin-top: -7px;
+  border: 7px solid transparent;
+  border-right-color: var(--p2);
+  border-left: 0;
+}
+.cpu-name { font-size: .75rem; font-weight: bold; color: var(--p2); }
+.cpu-line { font-weight: bold; }
+.cpu-talk.pop .cpu-bubble { animation: talk-pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes talk-pop { from { transform: scale(.85); opacity: .4; } }
