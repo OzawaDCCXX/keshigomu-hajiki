@@ -445,9 +445,13 @@
       p.air = p.type.frictionAir * (1 + ((p.scale || 1) - 1) * AIR_PER_SCALE) * (1 + p.black * BLACK_AIR);
       body.frictionAir = Math.max(body.frictionAir, p.air);
     }
+    // 大きさ＝吸収したカスで大きく、削られた分（wear）だけ小さく、祓滅を放った反動（shrink）でさらに小さく
+    function sizeOf(p) {
+      return Math.max(0.6, scaleFor(p.kasu || 0) - (p.wear || 0)) * (p.shrink || 1);
+    }
     function addKasu(body, n) {
       body.plugin.kasu = Math.max(0, (body.plugin.kasu || 0) + n);
-      setScale(body, Math.max(0.6, scaleFor(body.plugin.kasu) - (body.plugin.wear || 0)));
+      setScale(body, sizeOf(body.plugin));
     }
 
     // ---- 消しカス ----
@@ -874,6 +878,7 @@
       timers.forEach(clearTimeout);
       timers = [];
       round = opts.round || 1;
+      purged = false;
       drawDoodles();
       tctx.clearRect(0, 0, tint.width, tint.height);
       dirty = true;
@@ -887,6 +892,7 @@
         b.plugin.kasu = 0;
         b.plugin.scale = 1;
         b.plugin.wear = 0;
+        b.plugin.shrink = 1;
         b.plugin.black = 0;
         b.plugin.air = b.plugin.type.frictionAir;
       });
@@ -996,6 +1002,45 @@
       addKasu(target, -n);
       const away = Vector.normalise(Vector.sub(target.position, attacker.position));
       burst(target, n + ZESSHOU_CHIP, away, 7);
+    }
+
+    // ---- 祓滅（#39）：穢れが満タンの相手に絶消を決めると発動する一発逆転の大技 ----
+    // 机の上の何もかも（落書き・鉛筆のよごれ・陣地・消しカス・定規の柵）と、ふたりの穢れを消し去る。
+    // 残るのは机と消しゴムだけ。放った側は反動でかなり小さくなる
+    const PURGE_SHRINK = 0.62;
+    let purged = false;
+    function wipeWorld() {
+      purged = true;
+      dctx.clearRect(0, 0, doodle.width, doodle.height);
+      tctx.clearRect(0, 0, tint.width, tint.height);
+      // 陣取りは陣地を0から取り直し（何もない机をもう一度消していく）。
+      // はじき落としは消すものがもう無いので、この本のあいだは穢れもたまらない
+      owner.fill(full ? -1 : 0);
+      cells = [0, 0];
+      shown = [0, 0];
+      gain = [0, 0];
+      gainX = [0, 0];
+      gainY = [0, 0];
+      acc = [0, 0];
+      black = [0, 0];
+      kasu = [];
+      inkAnim = null;
+      setFences(false);
+      dirty = true;
+    }
+    function purge(attacker, target) {
+      wipeWorld();
+      bodies.forEach((b) => {
+        b.plugin.kasu = 0;
+        if (b === attacker) b.plugin.shrink = (b.plugin.shrink || 1) * PURGE_SHRINK;
+        setScale(b, sizeOf(b.plugin));
+        b.frictionAir = b.plugin.air;
+      });
+      updateHud();
+      updateBlackHud();
+    }
+    function canPurge(targetPlayer) {
+      return active && black[targetPlayer] >= 1;
     }
 
     // ---- 黒滅 ----
@@ -1284,13 +1329,15 @@
         gain: gain.slice(), gainX: gainX.map(r1), gainY: gainY.map(r1),
         acc: acc.slice(),
         black: black.slice(),
-        bodies: bodies.map((b) => ({ k: b.plugin.kasu || 0, w: b.plugin.wear || 0 })),
+        bodies: bodies.map((b) => ({ k: b.plugin.kasu || 0, w: b.plugin.wear || 0, s: b.plugin.shrink || 1 })),
+        purged,
         kasu: kasu.filter((k) => k.z > -20).map((k) => [r1(k.x), r1(k.y), k.ready ? 1 : 0, k.block ? k.block.plugin.player : -1, r1(k.len), r1(k.rad), r1(k.rot)]),
       };
     }
 
     function importState(st, erasers) {
       if (!active || !st) return;
+      if (st.purged && !purged) wipeWorld(); // 祓滅のあとの机（こちらの画面でまだなら合わせる）
       // 陣地：こちらの画面と違うマスだけ直す（相手の陣地の色を塗り、まだ落書きが残っていれば消す）
       const val = { n: -1, a: 0, b: 1 };
       let i = 0;
@@ -1326,7 +1373,8 @@
         if (!s) return;
         b.plugin.wear = s.w;
         b.plugin.kasu = s.k;
-        setScale(b, Math.max(0.6, scaleFor(s.k) - s.w));
+        b.plugin.shrink = s.s || 1;
+        setScale(b, sizeOf(b.plugin));
         updateAir(b);
         b.frictionAir = b.plugin.air;
       });
@@ -1339,7 +1387,8 @@
 
     return {
       exportState, importState,
-      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate,
+      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate, canPurge, purge,
+      get purged() { return purged; },
       get black() { return black; },
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用
       get active() { return active; },

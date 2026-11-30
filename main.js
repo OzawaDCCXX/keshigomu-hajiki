@@ -480,6 +480,11 @@
 
   // 時間を止めて演出し、止まった時間が明けた瞬間に相手を吹き飛ばす
   function startZesshou(attacker, target, point) {
+    // 穢れが満タン（開放可能）の相手に絶消を決めると、絶消のかわりに大技「祓滅」になる（#39）
+    if (jin.canPurge(target.plugin.player)) {
+      startPurge(attacker, target, point);
+      return;
+    }
     turn.zesshou = true;
     runner.enabled = false;
     const dir = zesshouDir(attacker, target);
@@ -490,6 +495,35 @@
       freezeMs: ZESSHOU_FREEZE,
       onRelease: () => {
         zesshouLaunch(attacker, target, dir);
+        runner.enabled = true;
+      },
+    });
+  }
+
+  // ---- 祓滅（#39） ----
+  // 時が止まり、光も音も消えたあと、机の上の何もかも（落書き・陣地・消しカス・定規）とふたりの穢れが消えている。
+  // 相手はそこまで吹き飛ばない（一撃で落ちない決まりも効く）。放った側は反動でかなり小さくなる
+  const PURGE_PUSH = 7;
+  function startPurge(attacker, target, point) {
+    turn.zesshou = true;
+    turn.purge = true;
+    runner.enabled = false;
+    const dir = zesshouDir(attacker, target);
+    const id = matchId;
+    fx.purge({
+      at: point,
+      onDark: () => {
+        if (id !== matchId) return;
+        jin.purge(attacker, target);
+        updateTurnLabel();
+      },
+      onRelease: () => {
+        if (id !== matchId) return;
+        Body.setVelocity(target, Vector.mult(dir, PURGE_PUSH));
+        const cross = dir.x * attacker.velocity.y - dir.y * attacker.velocity.x;
+        Body.setAngularVelocity(target, (cross < 0 ? -1 : 1) * 0.15);
+        Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
+        Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
         runner.enabled = true;
       },
     });
@@ -519,7 +553,7 @@
   // 空気抵抗を強める（勢いよく飛び出して、ふちの手前でぐっと止まる）。絶消のときはかけない
   function limitKnock() {
     // 黒滅はふつうの上限なしで吹き飛ばす。陣取りの絶消は上限あり（削る技なので）
-    if (!turn || turn.liberate || (turn.zesshou && !isJintori())) return;
+    if (!turn || turn.liberate || (turn.zesshou && !turn.purge && !isJintori())) return;
     limitKnockOf(erasers[1 - turn.player]);
   }
 
@@ -569,7 +603,7 @@
         return;
       }
       // 陣取りでは、陣地・消しカス・大きさ・採点の材料もいっしょに送る（#31）
-      netSend('settle', { turnNo, state: snapshot(), jin: isJintori() ? jin.exportState() : null });
+      netSend('settle', { turnNo, state: snapshot(), jin: jin.active ? jin.exportState() : null }); // 祓滅で小さくなった大きさも、はじき落としでそろえる（#39）
     }
     finishTurn();
   });
@@ -682,7 +716,7 @@
     if (mineFell && theirsFell) {
       roundEnd(undefined);
     } else if (theirsFell) {
-      roundEnd(current, turn && turn.zesshou ? '絶消！' : turn && turn.liberate ? '黒滅！' : undefined);
+      roundEnd(current, turn && turn.purge ? '祓滅！' : turn && turn.zesshou ? '絶消！' : turn && turn.liberate ? '黒滅！' : undefined);
     } else if (mineFell) {
       // 自分だけ落ちた（自滅）＝相手の勝ち
       roundEnd(1 - current, '自滅…');
@@ -812,10 +846,11 @@
     for (; steps < 900 && still < 10; steps++) {
       curveBySpin(bodies);
       Engine.update(simEngine, 1000 / 60);
-      if (st.zesshou && !launched) {
+      const purge = st.zesshou && jin.canPurge(1 - player); // 祓滅は相手をそこまで飛ばさない（#39）
+      if (st.zesshou && !launched && !purge) {
         launched = true;
         zesshouLaunch(me, them, st.zesshouDir);
-      } else if (!st.zesshou || isJintori()) {
+      } else if (!st.zesshou || purge || isJintori()) {
         limitKnockOf(them);
       }
       markFallen(bodies);
