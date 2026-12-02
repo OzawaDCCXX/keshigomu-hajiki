@@ -462,7 +462,7 @@
       };
     }
 
-    // ---- 祓滅（#39）の「何もない世界」：k = 0〜1 で、床も背景も闇に沈み、机と消しゴムだけが上からの光に浮かぶ ----
+    // ---- 絶消（#39）の「何もない世界」：k = 0〜1 で、床も背景も闇に沈み、机と消しゴムだけが上からの光に浮かぶ ----
     const BG = new THREE.Color(0xeadfcb);
     const VOID = new THREE.Color(0x000000);
     const spot = new THREE.SpotLight(0xfff6e8, 0, 2400, Math.PI / 5, 0.55, 1);

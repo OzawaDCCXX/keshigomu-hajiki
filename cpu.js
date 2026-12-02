@@ -54,7 +54,7 @@
   //   timeSigma    … ゲージを止める時刻のブレ（ミリ秒の標準偏差。パワー最大の範囲は約±20ミリ秒）
   //   search       … はじき方を先読みで比べるか（false なら相手に向かってまっすぐ）
   //   pickTop      … 点数の高い上位何手から選ぶか（1 ならいちばん良い手）
-  //   zesshouRate  … 弱点をねらえるとき「絶消」をしかける確率
+  //   zesshouRate  … 弱点をねらえるとき「白滅」をしかける確率
   const CHARS = [
     {
       id: 'shoko', level: 1, name: 'しょうこちゃん', eraser: 'bouncy',
@@ -85,7 +85,7 @@
     },
     {
       id: 'satoru', level: 3, name: 'さとるくん', eraser: 'jumbo',
-      desc: '小学6年生。消しゴムはじき研究家。弱点をねらう「絶消」が得意。',
+      desc: '小学6年生。消しゴムはじき研究家。弱点をねらう「白滅」が得意。',
       aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85,
       lines: {
         start: ['僕最強だから'],
@@ -186,7 +186,7 @@
   // 相手の弱点をパワー最大でねらえる向き・回転をさがす
   async function findZesshou(c, me, base, token) {
     const spins = [0, -0.35, 0.35, -0.7, 0.7];
-    const hits = new Map(); // `${spin}` → 絶消になった角度の番号の集合
+    const hits = new Map(); // `${spin}` → 白滅になった角度の番号の集合
     const list = [];
     for (const spin of spins) for (let k = -22; k <= 22; k++) list.push({ spin, k });
     const ok = await evaluate(list, ({ spin, k }) => {
@@ -197,7 +197,7 @@
       }
     }, token);
     if (!ok) return null;
-    // まわりの角度でも絶消になる（ブレに強い）向きを選ぶ。回転は小さいほうが安定
+    // まわりの角度でも白滅になる（ブレに強い）向きを選ぶ。回転は小さいほうが安定
     let best = null;
     hits.forEach((ks, spin) => {
       ks.forEach((k) => {

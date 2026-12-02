@@ -771,6 +771,8 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 /* 確変：止まっていた「絶消」が、その場で1文字ずつひっくり返って金の「祓滅」になる */
 .zesshou-word .zc { display: inline-block; }
 .zesshou.promote .zesshou-word { animation: none; }
+/* 闇の中でもう祓滅に変わっていて、消すと白黒の世界の中で金色に光って見える */
+.stage.purge-mono .zesshou.promote { filter: none; }
 .zesshou-word .zc.flip { animation: fever-flip .3s ease-in-out both; }
 .zesshou-word .zc.gold {
   font-family: "Dela Gothic One", system-ui, sans-serif;
