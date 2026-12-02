@@ -1540,6 +1540,8 @@
       get busy() { return !!slow; },
       get shotsLeft() { return turnsEach * 2 - shotsDone; },
       get scores() { return [pct(cells[0]), pct(cells[1])]; },
+      // 採点せずに決着したとき（落下）、上の表示を今の広さにそろえる（#72）
+      syncHud() { shown = [pct(cells[0]), pct(cells[1])]; updateHud(); },
       get kasu() { return kasu; },
       addKasu, // 動作確認用
     };
