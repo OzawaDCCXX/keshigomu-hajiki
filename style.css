@@ -876,8 +876,6 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 .fever.show .fever-word span { animation: fever-slam .5s cubic-bezier(.2, 1.7, .4, 1) both; }
 /* 確変！ 画面が金と虹に変わる */
 .fever.kakuhen .fever-bg { background: radial-gradient(circle at 50% 45%, rgba(255, 230, 120, .55) 0%, rgba(255, 60, 140, .35) 35%, rgba(40, 0, 60, .78) 75%); animation: fever-strobe .9s steps(1) both; opacity: 1; }
-.fever.kakuhen .fever-lights { opacity: 1; filter: drop-shadow(0 0 6px #ffd84a); animation: fever-chase .35s steps(2) infinite, fever-hue .8s steps(6) infinite; }
-.fever.kakuhen .fever-lights.left, .fever.kakuhen .fever-lights.right { animation-name: fever-chase-v, fever-hue; }
 .fever.kakuhen .fever-flash { animation: fever-flash2 .9s ease-out both; }
 .fever-word span.gold { opacity: 1; filter: drop-shadow(0 0 14px rgba(255, 220, 80, .95)) drop-shadow(0 0 40px rgba(255, 60, 120, .85)) drop-shadow(0 8px 0 #000); }
 .fever.show .fever-word span.gold { animation: fever-slam .5s cubic-bezier(.2, 1.7, .4, 1) both, fever-shine 1.4s .5s linear infinite; }
@@ -1106,4 +1104,124 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   .result-sub { font-size: .8rem; }
   .result-text + .result-sub { margin-top: -4px; }
   .result button { font-size: .95rem; padding: 6px 18px; }
+}
+
+/* ---- 祓滅の窓ガラス・「消しゴムで消せ！」・電飾（#76） ---- */
+/* 画面手前の窓ガラス（ヒビと突っこんだ消しゴム）。闇（.purge-void・.erase-canvas）より下 */
+.glass-canvas, .erase-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  pointer-events: none;
+}
+.glass-canvas { z-index: 99; }
+.glass-canvas.mono { filter: grayscale(1) contrast(1.2); }
+.erase-canvas { z-index: 100; transition: opacity .25s; }
+/* 闇の中の赤いランプ2つと「消しゴムで消せ！」 */
+.push-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 102;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.push-ui.can-tap { pointer-events: auto; cursor: pointer; touch-action: none; }
+.push-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  pointer-events: none;
+}
+.push-ui .lamp {
+  position: absolute;
+  top: max(14px, 3vh);
+  width: min(9vw, 44px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 38%, #fff 0 8%, #ff5050 22%, #c00010 55%, #3a0004 100%);
+  box-shadow: 0 0 18px 6px rgba(255, 20, 40, .75), 0 0 60px 18px rgba(255, 0, 20, .35);
+  opacity: 0;
+}
+.push-ui .lamp.left { left: max(16px, 6vw); }
+.push-ui .lamp.right { right: max(16px, 6vw); }
+.push-msg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  text-align: center;
+}
+.push-word {
+  font-family: "Dela Gothic One", system-ui, sans-serif;
+  font-size: min(10vw, 4.2rem);
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #fff;
+  -webkit-text-stroke: max(1.5px, .03em) #b00010;
+  text-shadow: 0 0 14px rgba(255, 30, 50, .9), 0 0 34px rgba(255, 0, 30, .6);
+}
+.push-tap {
+  font-family: "Dela Gothic One", system-ui, sans-serif;
+  font-size: min(8vw, 2.6rem);
+  color: #ffd84a;
+  text-shadow: 0 0 10px #ff9a1f, 0 3px 0 #000;
+  visibility: hidden;
+}
+.push-ui.can-tap .push-tap { visibility: visible; }
+.push-ui.on .lamp { animation: lamp-on .25s ease-out both, lamp-glow 1.1s .25s ease-in-out infinite alternate; }
+.push-ui.on .push-msg { animation: push-in .45s .35s cubic-bezier(.2, 1.6, .4, 1) both; }
+.push-ui.on .push-tap { animation: push-tap .5s .8s ease-in-out infinite alternate; }
+.push-ui.pressed .push-msg { animation: push-pressed .3s ease-out both; }
+.push-ui.off .lamp, .push-ui.off .push-msg { animation: push-off .4s ease-in both; }
+@keyframes lamp-on { 0% { opacity: 0; } 40% { opacity: 1; filter: brightness(2); } 100% { opacity: 1; } }
+@keyframes lamp-glow { from { filter: brightness(.75); } to { filter: brightness(1.25); } }
+@keyframes push-in { 0% { opacity: 0; transform: scale(2.2); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes push-tap { from { transform: scale(1); } to { transform: scale(1.18); } }
+@keyframes push-pressed { 0% { opacity: 1; transform: scale(1); } 40% { opacity: 1; transform: scale(.88); } 100% { opacity: 1; transform: scale(1.04); } }
+@keyframes push-off { to { opacity: 0; } }
+/* 消し終わった瞬間、まわりの電飾が一気に点く（金色） */
+.fever.lamps .fever-lights { opacity: 1; filter: drop-shadow(0 0 8px #ffd84a); animation: lamps-on .5s ease-out both; }
+@keyframes lamps-on { 0% { filter: brightness(3) drop-shadow(0 0 20px #fff); } 100% { filter: drop-shadow(0 0 8px #ffd84a); } }
+/* フィーバー中の電飾：玉ごとに虹色がぐるぐる流れる */
+.fever.kakuhen .fever-lights {
+  background-image: linear-gradient(90deg, #ff3b3b, #ff9a1f, #ffe14a, #5bff6b, #39d7ff, #4a6bff, #d14aff, #ff3b3b);
+  background-size: 360px 100%;
+  -webkit-mask-image: radial-gradient(circle, #000 0 38%, transparent 46%);
+  mask-image: radial-gradient(circle, #000 0 38%, transparent 46%);
+  -webkit-mask-size: var(--dot) var(--dot);
+  mask-size: var(--dot) var(--dot);
+  filter: brightness(1.15) saturate(1.3);
+  animation: rainbow-flow-x .7s linear infinite, rainbow-chase-x .3s steps(2) infinite;
+}
+.fever.kakuhen .fever-lights.left, .fever.kakuhen .fever-lights.right {
+  background-image: linear-gradient(180deg, #ff3b3b, #ff9a1f, #ffe14a, #5bff6b, #39d7ff, #4a6bff, #d14aff, #ff3b3b);
+  background-size: 100% 360px;
+  animation: rainbow-flow-y .7s linear infinite, rainbow-chase-y .3s steps(2) infinite;
+}
+.fever.kakuhen .fever-lights.bottom { animation-direction: reverse, normal; }
+.fever.kakuhen .fever-lights.left { animation-direction: reverse, normal; }
+@keyframes rainbow-flow-x { to { background-position: 360px 0; } }
+@keyframes rainbow-flow-y { to { background-position: 0 360px; } }
+@keyframes rainbow-chase-x { to { -webkit-mask-position: var(--dot) 0; mask-position: var(--dot) 0; } }
+@keyframes rainbow-chase-y { to { -webkit-mask-position: 0 var(--dot); mask-position: 0 var(--dot); } }
+@media (prefers-reduced-motion: reduce) {
+  .fever.kakuhen .fever-lights { animation-duration: 6s, 6s; }
 }

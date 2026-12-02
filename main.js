@@ -126,7 +126,7 @@
   }
 
   // 演出（effects.js）
-  const fx = window.createKeshigomuEffects({ stage: document.getElementById('stage'), view, WIDTH, HEIGHT });
+  const fx = window.createKeshigomuEffects({ stage: document.getElementById('stage'), view, WIDTH, HEIGHT, colors: PLAYERS.map((p) => p.color) });
   // 陣取り（消す）モードの盤面と採点の演出（jintori.js）
   const jin = window.createJintori({ engine, view, fx, stage: document.getElementById('stage'), WIDTH, HEIGHT, DESK, PLAYERS });
   function isJintori() {
@@ -530,6 +530,9 @@
     const id = matchId;
     fx.purge({
       at: point,
+      target,
+      attacker,
+      push: !isAutoTurn(), // 「消しゴムで消せ！」をタップするのは、はじいた本人だけ（CPU・相手の画面では自動で進む）
       onDark: () => {
         if (id !== matchId) return;
         jin.purge(attacker, target);
@@ -541,8 +544,9 @@
         // 音と光が戻ったら、先生の大褒め（PERFECT!）を見せてから時が動き出す
         jin.perfect(() => {
           if (id !== matchId) return;
-          Body.setVelocity(attacker, Vector.mult(attacker.velocity, 0.15));
-          Body.setAngularVelocity(attacker, attacker.angularVelocity * 0.3);
+          // 勝ちはもう決まっているので、残った消しゴムはその場で止めて、すぐ結果を出す（#69）
+          Body.setVelocity(attacker, { x: 0, y: 0 });
+          Body.setAngularVelocity(attacker, 0);
           runner.enabled = true;
         });
       },

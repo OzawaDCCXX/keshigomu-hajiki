@@ -12,24 +12,27 @@
   const ZESSHOU_FONT = '"Potta One"'; // 筆で書いたような太い和文フォント（Google Fonts）
 
   // ==== 祓滅の演出の調整つまみ（ミリ秒）。ここの数字を変えるだけで流れの長さ・強さが変わる ====
-  // ブラウザのコンソール（開発者ツール）で keshigomuPurge.FADE_IN = 4000 のように書き換えると、
+  // ブラウザのコンソール（開発者ツール）で keshigomuPurge.ERASE = 2000 のように書き換えると、
   // 次に祓滅を出したときからその場で反映される（再読み込みすると元に戻る）
   const PURGE = {
-    FAKE: 900,        // 当たった瞬間は普通の「絶消」に見せる長さ。そのあと異変が起きて、絶消の画面のまま時が止まる
+    FAKE: 900,        // 当たった瞬間は普通の「絶消」に見せる長さ。そのあと異変が起きる
+    FLY: 320,         // 吹き飛んだ相手の消しゴムが、画面手前の窓ガラスに突っこむまで（そこで時が止まる）
     STOP: 400,        // 時が止まってから、音と光が消えはじめるまで
     FADE_OUT: 1500,   // 音と光が消えていく長さ
-    BLACK: 700,       // 何もない無音の闇
-    FADE_IN: 1500,    // 鼓動とともに、止まった絶消の画面が見えてくる長さ
-    HOLD: 350,        // 戻りきってから確変までの「ため」（一瞬の静止）
+    BLACK: 600,       // 何もない無音の闇（このあと赤いランプが2つ灯り「消しゴムで消せ！」）
+    PUSH_WAIT: 5000,  // はじいた本人のタップを待つ最長の時間（過ぎたら自動で消しはじめる）
+    PUSH_AUTO: 1200,  // CPUや相手の画面で、自動で消しはじめるまで
+    ERASE: 1400,      // 大きな消しゴムが闇をゴシゴシ消していく長さ（同じ構図の止まった絶消が見えてくる）
+    HOLD: 450,        // 消し終わり、まわりの電飾が一気に点いてから確変までの「ため」
     // ここから下は確変（大当たり）開始からの時刻
-    PROMOTE1: 0,      // 止まっていた「絶」が、その場でひっくり返って金の「祓」に。色も一気に戻る
+    PROMOTE1: 0,      // 窓ガラスが砕け落ち、止まっていた「絶」がその場でひっくり返って金の「祓」に。色も一気に戻る
     PROMOTE2: 380,    // 「消」→「滅」
-    FEVER_AT: 800,    // 画面いっぱいのフィーバー（後光・電飾・花火・金貨）に切りかわる
+    FEVER_AT: 800,    // 画面いっぱいのフィーバー（後光・虹色の電飾・花火・金貨）に切りかわる
     PERFECT_AT: 2450, // 「PERFECT!!」が出る（ファンファーレが駆け上がりきったジャーンに合わせる）
     JACKPOT: 6000,    // 大当たり全体の長さ。終わると先生の花丸とハンコへ
     INTENSITY: 1,     // 花火・金貨・紙吹雪の量（0.5で半分、2で倍）
     VOLUME: 1,        // 大当たりの音の大きさ
-    RISE_OCT: 2,      // 光が戻るあいだに、うなりと和音が何オクターブ上がっていくか
+    RISE_OCT: 2,      // 闇を消していくあいだに、うなりと和音が何オクターブ上がっていくか
     FANFARE_OCT: 2,   // ファンファーレが何オクターブかけて駆け上がるか
     FANFARE_STEP: 300,// ファンファーレの1フレーズ（タタタ・ターン）の長さ
   };
@@ -87,7 +90,7 @@
     // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
       document.fonts.load(`100px ${ZESSHOU_FONT}`, '絶消').catch(() => {});
-      document.fonts.load('100px "Dela Gothic One"', '黒滅祓PERFCT!').catch(() => {});
+      document.fonts.load('100px "Dela Gothic One"', '黒滅祓PERFCT!消しゴムでせ！A').catch(() => {});
     }
 
     // ---- 状態 ----
@@ -920,6 +923,7 @@
       zText.classList.remove('frozen');
       zText.classList.add('promote');
       later(P.PROMOTE1, () => {
+        shatterGlass();
         flipChar(zChars[0], '祓');
         soundKakuhen();
         shake(20, 0.8);
@@ -944,7 +948,7 @@
         feverSize();
         fParts = [];
         fRays = performance.now();
-        fever.className = 'fever';
+        fever.className = 'fever lamps';
         fever.hidden = false;
         void fever.offsetWidth;
         fever.classList.add('go', 'kakuhen', 'show');
@@ -974,54 +978,466 @@
       });
     }
 
-    function purge({ at, onDark, onRelease }) {
+    // ---- 祓滅の「窓ガラス」と「消しゴムで消せ！」（#76） ----
+    // 画面の手前に1枚ガラスがあるつもりで、吹き飛んだ相手の消しゴムがそこへ突っこんでヒビを入れる。
+    // 闇は、はじいた本人がタップすると大きな消しゴムがゴシゴシ消していく
+    const glassCanvas = document.createElement('canvas');
+    glassCanvas.className = 'glass-canvas';
+    glassCanvas.hidden = true;
+    const gctx = glassCanvas.getContext('2d');
+    const eraseCanvas = document.createElement('canvas');
+    eraseCanvas.className = 'erase-canvas';
+    eraseCanvas.hidden = true;
+    const ectx = eraseCanvas.getContext('2d');
+    const pushUi = document.createElement('div');
+    pushUi.className = 'push-ui';
+    pushUi.hidden = true;
+    pushUi.innerHTML =
+      '<span class="lamp left"></span><span class="lamp right"></span><canvas class="push-canvas"></canvas>' +
+      '<div class="push-msg"><span class="push-word">消しゴムで消せ！</span><span class="push-tap">TAP!</span></div>';
+    const pushCanvas = pushUi.querySelector('.push-canvas');
+    const pctx = pushCanvas.getContext('2d');
+    document.body.append(glassCanvas, eraseCanvas, pushUi);
+    let glass = null;    // { P, rays, rings, eraser, shards, crumbs }
+    let gRun = false;
+    let gLast = 0;
+    let gW = 0;
+    let gH = 0;
+    function sizeLayers() {
+      gW = window.innerWidth;
+      gH = window.innerHeight;
+      [glassCanvas, eraseCanvas, pushCanvas].forEach((cv) => {
+        cv.width = gW * dpr;
+        cv.height = gH * dpr;
+      });
+    }
+    // Matter座標（机の上の点）を、画面（ウィンドウ）の座標に直す
+    function toScreen(x, y, z = 10) {
+      const s = view.project(x, y, z);
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + (s.x / WIDTH) * r.width, y: r.top + (s.y / HEIGHT) * r.height, k: r.width / WIDTH };
+    }
+    // 消しゴムを横から見下ろした絵（本体の色・紙のケースなどの模様つき）
+    function drawEraser2D(c, x, y, scale, rot, e, alpha = 1) {
+      const { w, h } = e.type;
+      c.save();
+      c.translate(x, y);
+      c.rotate(rot);
+      c.scale(scale, scale);
+      c.globalAlpha = alpha;
+      c.shadowColor = 'rgba(0,0,0,0.45)';
+      c.shadowBlur = 12 / scale;
+      c.shadowOffsetY = 6 / scale;
+      const r = Math.min(e.type.chamfer || 6, h / 2);
+      c.fillStyle = e.color;
+      c.beginPath();
+      c.roundRect(-w / 2, -h / 2, w, h, r);
+      c.fill();
+      c.shadowColor = 'transparent';
+      const g = c.createLinearGradient(0, -h / 2, 0, h / 2);
+      g.addColorStop(0, 'rgba(255,255,255,0.45)');
+      g.addColorStop(0.5, 'rgba(255,255,255,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0.25)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.roundRect(-w / 2, -h / 2, w, h, r);
+      c.fill();
+      if (window.drawEraserDeco) window.drawEraserDeco(c, e.type, alpha);
+      c.restore();
+    }
+    // ヒビ：当たった点から放射状の割れ目と、それをつなぐ同心円の割れ目
+    function makeCracks(P) {
+      const N = 16;
+      const far = Math.hypot(gW, gH);
+      const rays = [];
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+        const pts = [{ x: P.x, y: P.y }];
+        let r = 0;
+        let ang = a;
+        while (r < far) {
+          r += 18 + Math.random() * 40;
+          ang += (Math.random() - 0.5) * 0.18;
+          pts.push({ x: P.x + Math.cos(ang) * r, y: P.y + Math.sin(ang) * r, r });
+        }
+        rays.push(pts);
+      }
+      const RADII = [40, 95, 170, 280, 430];
+      const pointAt = (ray, R) => ray.find((q) => q.r >= R) || ray[ray.length - 1];
+      const rings = RADII.map((R) => rays.map((ray) => pointAt(ray, R * (0.85 + Math.random() * 0.3))));
+      return { rays, rings, RADII };
+    }
+    function drawCracks(c, cr, k) {
+      // k：0〜1 でヒビが中心から広がっていく
+      const reach = k * Math.hypot(gW, gH);
+      c.save();
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      const stroke = (w, col) => {
+        c.strokeStyle = col;
+        c.lineWidth = w;
+        c.beginPath();
+        cr.rays.forEach((ray) => {
+          c.moveTo(ray[0].x, ray[0].y);
+          for (let i = 1; i < ray.length && ray[i].r <= reach; i++) c.lineTo(ray[i].x, ray[i].y);
+        });
+        cr.rings.forEach((ring, j) => {
+          if (cr.RADII[j] > reach) return;
+          ring.forEach((q, i) => {
+            const n = ring[(i + 1) % ring.length];
+            if ((i * 7 + j * 3) % 5 === 0) return; // ところどころ途切れさせる
+            c.moveTo(q.x, q.y);
+            c.lineTo(n.x, n.y);
+          });
+        });
+        c.stroke();
+      };
+      stroke(4, 'rgba(0,0,0,0.35)');
+      stroke(1.6, 'rgba(255,255,255,0.95)');
+      // 当たったところは細かく砕けて白っぽい
+      const g = c.createRadialGradient(cr.rays[0][0].x, cr.rays[0][0].y, 0, cr.rays[0][0].x, cr.rays[0][0].y, 70);
+      g.addColorStop(0, 'rgba(255,255,255,0.75)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(cr.rays[0][0].x, cr.rays[0][0].y, 70, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    // ガラスが砕け落ちる：ヒビで区切られたかけらが、くるくる回りながら落ちていく
+    function shatterGlass() {
+      if (!glass || !glass.cracks) return;
+      const { rays, rings } = glass.cracks;
+      const P = glass.P;
+      const shards = [];
+      const ringsAll = [rays.map(() => P), ...rings, rays.map((ray) => ray[ray.length - 1])];
+      for (let j = 0; j < ringsAll.length - 1; j++) {
+        for (let i = 0; i < rays.length; i++) {
+          const i2 = (i + 1) % rays.length;
+          const poly = [ringsAll[j][i], ringsAll[j][i2], ringsAll[j + 1][i2], ringsAll[j + 1][i]];
+          const cx = poly.reduce((s2, q) => s2 + q.x, 0) / 4;
+          const cy = poly.reduce((s2, q) => s2 + q.y, 0) / 4;
+          const out = Math.atan2(cy - P.y, cx - P.x);
+          const sp = 80 + Math.random() * 260;
+          shards.push({
+            pts: poly.map((q) => ({ x: q.x - cx, y: q.y - cy })), x: cx, y: cy,
+            vx: Math.cos(out) * sp, vy: Math.sin(out) * sp - 120, rot: 0, vr: (Math.random() - 0.5) * 6, age: 0,
+          });
+        }
+      }
+      glass.cracks = null;
+      glass.shards = shards;
+      if (glass.eraser) {
+        glass.eraser.fall = true;
+        glass.eraser.vy = -200;
+        glass.eraser.vr = (Math.random() < 0.5 ? -1 : 1) * 5;
+      }
+      // ガシャーン
+      noise(0, 0.5, 0.7, 5000, 0.8);
+      noise(0.02, 0.9, 0.35, 9000, 1.2);
+      for (let i = 0; i < 14; i++) tone(3000 + Math.random() * 4000, 0.05 + Math.random() * 0.6, 0.12, 'sine', 0.05);
+      startGlass();
+    }
+    function startGlass() {
+      if (gRun) return;
+      gRun = true;
+      gLast = performance.now();
+      requestAnimationFrame(glassStep);
+    }
+    function glassStep(now) {
+      const dt = Math.min(0.05, (now - gLast) / 1000);
+      gLast = now;
+      gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      gctx.clearRect(0, 0, gW, gH);
+      if (!glass) { gRun = false; return; }
+      let busy = false;
+      const e = glass.eraser;
+      // 飛んでくる消しゴム（手前に来るほど大きく）
+      if (e) {
+        if (e.fall) {
+          e.vy += 1600 * dt;
+          e.y += e.vy * dt;
+          e.rot += e.vr * dt;
+          if (e.y < gH + 200) busy = true;
+          drawEraser2D(gctx, e.x, e.y, e.scale, e.rot, e);
+        } else {
+          const k = Math.min(1, (now - e.t0) / e.ms);
+          const q = k * k; // だんだん速く手前へ
+          const x = e.from.x + (e.to.x - e.from.x) * q;
+          const y = e.from.y + (e.to.y - e.from.y) * q - Math.sin(k * Math.PI) * 60;
+          const sc = e.s0 + (e.s1 - e.s0) * q;
+          e.x = x;
+          e.y = y;
+          e.scale = sc;
+          e.rot = e.rot0 + k * 5;
+          if (k < 1) busy = true;
+          else if (!e.hit) {
+            e.hit = true;
+            e.onHit();
+          }
+          drawEraser2D(gctx, x, y, sc, e.rot, e);
+        }
+      }
+      if (glass.cracks) {
+        const k = Math.min(1, (now - glass.crackT0) / 160);
+        if (k < 1) busy = true;
+        drawCracks(gctx, glass.cracks, k);
+      }
+      if (glass.shards) {
+        glass.shards = glass.shards.filter((s) => {
+          s.age += dt;
+          s.vy += 1400 * dt;
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.rot += s.vr * dt;
+          if (s.y > gH + 300 || s.age > 1.6) return false;
+          gctx.save();
+          gctx.globalAlpha = Math.min(1, (1.6 - s.age) / 0.4);
+          gctx.translate(s.x, s.y);
+          gctx.rotate(s.rot);
+          gctx.beginPath();
+          s.pts.forEach((q, i) => (i ? gctx.lineTo(q.x, q.y) : gctx.moveTo(q.x, q.y)));
+          gctx.closePath();
+          gctx.fillStyle = 'rgba(220,240,255,0.18)';
+          gctx.fill();
+          gctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          gctx.lineWidth = 1.5;
+          gctx.stroke();
+          gctx.restore();
+          return true;
+        });
+        if (glass.shards.length) busy = true;
+      }
+      // 消しカス（消した闇のあとに残るくず）
+      if (glass.crumbs && glass.crumbs.length) {
+        glass.crumbs = glass.crumbs.filter((c) => {
+          c.age += dt;
+          c.vy += 900 * dt;
+          c.x += c.vx * dt;
+          c.y += c.vy * dt;
+          if (c.y > gH + 20) return false;
+          gctx.fillStyle = c.col;
+          gctx.beginPath();
+          gctx.ellipse(c.x, c.y, c.r * 1.6, c.r, c.rot, 0, Math.PI * 2);
+          gctx.fill();
+          return true;
+        });
+        if (glass.crumbs.length) busy = true;
+      }
+      if (busy || glass.cracks || (e && !e.fall)) requestAnimationFrame(glassStep);
+      else {
+        gRun = false;
+        gctx.clearRect(0, 0, gW, gH);
+        if (!glass.cracks) {
+          // 砕けたかけらが落ちきったら、ガラスはおしまい
+          glass = null;
+          glassCanvas.hidden = true;
+        }
+      }
+    }
+    // 吹き飛んだ相手の消しゴムが、画面手前のガラスに突っこむ
+    function flyToGlass(target, ms, onHit) {
+      const from = toScreen(target.position.x, target.position.y);
+      const pl = target.plugin;
+      const e = {
+        type: pl.type, color: (cfg.colors || [])[pl.player] || '#e05a47',
+        from, to: { x: gW * (0.42 + Math.random() * 0.16), y: gH * (0.36 + Math.random() * 0.12) },
+        s0: from.k * (pl.scale || 1), s1: Math.min(gW, gH) / 260, rot0: target.angle, t0: performance.now(), ms,
+        onHit: () => {
+          glass.cracks = makeCracks({ x: e.x, y: e.y });
+          glass.crackT0 = performance.now();
+          onHit({ x: e.x, y: e.y });
+        },
+      };
+      glass = { P: e.to, eraser: e, cracks: null, shards: null, crumbs: [] };
+      glassCanvas.hidden = false;
+      const obj = view.eraserObject(pl.player);
+      if (obj) obj.visible = false; // 机の上の3Dの消しゴムは消して、2Dの消しゴムが飛んでくる
+      startGlass();
+    }
+
+    // 闇を消しゴムで消す。done はぜんぶ消し終わったとき
+    let eraseAnim = null;
+    function fillDark() {
+      ectx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ectx.globalCompositeOperation = 'source-over';
+      ectx.fillStyle = '#000';
+      ectx.fillRect(0, 0, gW, gH);
+      eraseCanvas.style.opacity = '1';
+      eraseCanvas.hidden = false;
+    }
+    function erasePath(t) {
+      // 上から下へ、左右に往復しながらゴシゴシ（ROWS 往復）
+      const ROWS = 3;
+      const row = Math.min(ROWS - 1, Math.floor(t * ROWS));
+      const u = t * ROWS - row;
+      const dir = row % 2 === 0 ? 1 : -1;
+      const x = gW * (dir > 0 ? -0.15 + u * 1.3 : 1.15 - u * 1.3);
+      const y = gH * ((row + 0.5) / ROWS) + Math.sin(t * 70) * gH * 0.025 + (u - 0.5) * gH / ROWS * 0.35;
+      return { x, y };
+    }
+    function startErase(eraserInfo, done) {
+      const scale = Math.max(gW, gH) / 330;
+      eraseAnim = { t0: performance.now(), last: erasePath(0), info: eraserInfo, scale, done, scrub: 0 };
+      requestAnimationFrame(eraseStep);
+    }
+    function eraseStep(now) {
+      const a = eraseAnim;
+      if (!a) return;
+      const t = Math.min(1, (now - a.t0) / P.ERASE);
+      const p = erasePath(t);
+      const bw = a.info.type.w * a.scale;
+      const bh = a.info.type.h * a.scale;
+      ectx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ectx.globalCompositeOperation = 'destination-out';
+      ectx.lineCap = 'round';
+      ectx.lineWidth = Math.max(bh * 1.7, (gH / 3) * 1.7);
+      ectx.beginPath();
+      ectx.moveTo(a.last.x, a.last.y);
+      ectx.lineTo(p.x, p.y);
+      ectx.stroke();
+      // 消しカスを散らす
+      if (glass) {
+        for (let i = 0; i < 3; i++) {
+          glass.crumbs.push({
+            x: p.x + (Math.random() - 0.5) * bw, y: p.y + bh * 0.4, vx: (Math.random() - 0.5) * 220, vy: -Math.random() * 200,
+            r: 2 + Math.random() * 3, rot: Math.random() * 3, age: 0, col: Math.random() < 0.5 ? '#3a3a3a' : '#6b6b6b',
+          });
+        }
+        startGlass();
+      }
+      // ゴシゴシの音（向きが変わるたびに）
+      const sgn = Math.sign(p.x - a.last.x) || 1;
+      if (sgn !== a.scrub) {
+        a.scrub = sgn;
+        noise(0, 0.12, 0.35, 1800 + Math.random() * 1200, 0.8);
+      }
+      a.last = p;
+      // 手前の大きな消しゴム（傾けてこする）
+      pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      pctx.clearRect(0, 0, gW, gH);
+      if (t < 1) drawEraser2D(pctx, p.x, p.y, a.scale, -0.35 + Math.sin(now / 40) * 0.08, a.info);
+      if (t < 1) requestAnimationFrame(eraseStep);
+      else {
+        eraseAnim = null;
+        // 消し残しは、さっと消える
+        eraseCanvas.style.opacity = '0';
+        later(250, () => { eraseCanvas.hidden = true; });
+        a.done();
+      }
+    }
+
+    // 赤いランプ2つと「消しゴムで消せ！」。push が true なら本人のタップ（またはキー）を待つ
+    let pushWait = null;
+    function waitPush(push, go) {
+      pushUi.hidden = false;
+      pushUi.className = 'push-ui' + (push ? ' can-tap' : '');
+      void pushUi.offsetWidth;
+      pushUi.classList.add('on');
+      // 闇の中の鼓動（押すまで続く）
+      let beat = 0;
+      const heart = () => {
+        if (!pushWait) return;
+        tone(62, 0, 0.2, 'sine', 0.5, 38);
+        tone(55, 0.16, 0.22, 'sine', 0.36, 34);
+        beat += 1;
+        later(Math.max(450, 900 - beat * 60), heart);
+      };
+      tone(880, 0, 0.5, 'sine', 0.05); // ランプが灯る「ポーン」
+      const fire = (e) => {
+        if (!pushWait) return;
+        if (e) e.preventDefault();
+        const w = pushWait;
+        pushWait = null;
+        pushUi.removeEventListener('pointerdown', w.onTap);
+        window.removeEventListener('keydown', w.onKey, true);
+        pushUi.classList.add('pressed');
+        go();
+      };
+      const onTap = (e) => fire(e);
+      const onKey = (e) => {
+        if ([' ', 'Enter'].includes(e.key) || e.key.length === 1) fire(e);
+      };
+      pushWait = { onTap, onKey };
+      if (push) {
+        pushUi.addEventListener('pointerdown', onTap);
+        window.addEventListener('keydown', onKey, true);
+      }
+      later(push ? P.PUSH_WAIT : P.PUSH_AUTO, () => fire());
+      later(300, heart);
+    }
+    // 消し終わった瞬間、まわりの電飾が一気に点く
+    function lampsOn() {
+      feverSize();
+      fParts = [];
+      fRays = -1;
+      fever.className = 'fever';
+      fever.hidden = false;
+      void fever.offsetWidth;
+      fever.classList.add('lamps');
+      noise(0, 0.25, 0.6, 400, 0.6);   // ガシャン
+      tone(70, 0, 0.4, 'sine', 0.6, 40);
+      noise(0.02, 0.2, 0.3, 6000, 1);
+    }
+
+    function purge({ at, target, attacker, push, onDark, onRelease }) {
       const now = performance.now();
       const s = view.project(at.x, at.y, 10);
-      const T_STOP = P.FAKE;
+      const T_FLY = P.FAKE;
+      const T_STOP = T_FLY + P.FLY;
       const T_FADE = T_STOP + P.STOP;
       const T_DARK = T_FADE + P.FADE_OUT;
-      const T_RETURN = T_DARK + P.BLACK;
-      const T_HOLD = T_RETURN + P.FADE_IN;
-      const T_JACKPOT = T_HOLD + P.HOLD;
+      const T_PUSH = T_DARK + P.BLACK;
+      // 闇を消すのは、はじいた本人の消しゴム
+      const eraserInfo = attacker
+        ? { type: attacker.plugin.type, color: (cfg.colors || [])[attacker.plugin.player] || '#e05a47' }
+        : { type: { w: 74, h: 38, chamfer: 7, deco: 'sleeve' }, color: '#e05a47' };
+      sizeLayers();
       cam.focus = { x: at.x, y: at.y };
       cam.lift = 0;
-      {
-        // 0) はじめは、いつもの「絶消」とまったく同じに見せる
-        flashT = now;
-        dark = { t0: now, until: now + 60000, fadeOut: 300 };
-        addBolts(s.x, s.y, 7, now + 60, 140, 420, 2);
-        addSparks(s.x, s.y, 40, 380, ['#ff2a2a', '#ffffff', '#ffb0b0'], 0.8);
-        rings.push({ x: s.x, y: s.y, t0: now, life: 0.35, size: 90, color: '#ff2030' });
-        cam.zoomTo = 0.35;
-        cam.zoomSpeed = 10;
-        shake(10, 0.35);
-        soundZesshouHit();
-        zText.hidden = false;
-        resetZText();
-        void zText.offsetWidth;
-        zText.classList.add('in');
-        kick();
-      }
-      later(T_STOP, () => {
-        // 1) 異変：白い閃光と高い「キン」。色が抜けて、すべてが（絶消の文字も稲妻も）止まる
-        const t = performance.now();
-        flashT = t;
-        rings.push({ x: s.x, y: s.y, t0: t, life: 0.5, size: 160, color: '#ffffff' });
-        addSparks(s.x, s.y, 30, 260, ['#ffffff', '#d8d8d8'], 0.9);
-        cam.zoomTo = 0.4;
-        cam.zoomSpeed = 14;
-        zText.classList.add('frozen');
-        bolts.forEach((bo) => { bo.frozen = true; });
-        const ring = (P.STOP + P.FADE_OUT) / 1000;
-        tone(2637, 0, ring, 'sine', 0.16);
-        tone(3951, 0, ring * 0.7, 'sine', 0.05);
-        tone(196, 0, ring, 'sine', 0.12, 150); // 低い響きが残って、だんだん消えていく
-        noise(0, 0.12, 0.4, 5000, 1.5);
-        stage.classList.add('timestop');
-        kick();
+      // 0) はじめは、いつもの「絶消」とまったく同じに見せる
+      flashT = now;
+      dark = { t0: now, until: now + 600000, fadeOut: 300 };
+      addBolts(s.x, s.y, 7, now + 60, 140, 420, 2);
+      addSparks(s.x, s.y, 40, 380, ['#ff2a2a', '#ffffff', '#ffb0b0'], 0.8);
+      rings.push({ x: s.x, y: s.y, t0: now, life: 0.35, size: 90, color: '#ff2030' });
+      cam.zoomTo = 0.35;
+      cam.zoomSpeed = 10;
+      shake(10, 0.35);
+      soundZesshouHit();
+      zText.hidden = false;
+      resetZText();
+      void zText.offsetWidth;
+      zText.classList.add('in');
+      kick();
+      later(T_FLY, () => {
+        // 1) 吹き飛んだ相手の消しゴムが、こちら（画面手前の窓ガラス）へ向かって飛んでくる
+        tone(400, 0, P.FLY / 1000, 'sawtooth', 0.06, 1400); // ヒュッ
+        noise(0, P.FLY / 1000, 0.2, 2000, 0.7);
+        if (target) {
+          flyToGlass(target, P.FLY, () => {
+            // ガシャッ！ ヒビが走った瞬間、時が止まる（色が抜けて、文字も稲妻も消しゴムも凍りつく）
+            const t = performance.now();
+            flashT = t;
+            rings.push({ x: s.x, y: s.y, t0: t, life: 0.5, size: 160, color: '#ffffff' });
+            shake(16, 0.25);
+            noise(0, 0.25, 0.8, 4500, 0.7);
+            noise(0, 0.08, 0.6, 9000, 1);
+            tone(120, 0, 0.3, 'sine', 0.5, 50);
+            zText.classList.add('frozen');
+            bolts.forEach((bo) => { bo.frozen = true; });
+            const ring = (P.STOP + P.FADE_OUT) / 1000;
+            tone(2637, 0.05, ring, 'sine', 0.16);
+            tone(3951, 0.05, ring * 0.7, 'sine', 0.05);
+            tone(196, 0.05, ring, 'sine', 0.12, 150); // 低い響きが残って、だんだん消えていく
+            stage.classList.add('timestop');
+            glassCanvas.classList.add('mono');
+            kick();
+          });
+        }
       });
       later(T_FADE, () => {
-        // 2) 音と光がゆっくり消えていく
+        // 2) 音と光が消えていく
         setMaster(0.0001, P.FADE_OUT / 1000);
         voidEl.hidden = false;
         voidEl.style.opacity = '0';
@@ -1031,7 +1447,7 @@
       });
       later(T_DARK, () => {
         // 3) 何もない闇（無音）。そのあいだに机の上を消し去る
-        // 止まった絶消の画面（文字・稲妻・カメラの寄り）はそのまま残し、闇が明けたら同じ構図で見えてくる
+        // 止まった絶消の画面（文字・稲妻・カメラの寄り・ヒビの入ったガラス）はそのまま残し、闇を消すと同じ構図で見えてくる
         stage.classList.remove('timestop');
         stage.classList.add('purging', 'purge-mono');
         particles = [];
@@ -1042,33 +1458,43 @@
         view.setVoid(1);
         onDark();
       });
-      later(T_RETURN, () => {
-        // 4) 鼓動とともに、音と光がゆっくり戻ってくる（まだ色は戻らない）
-        setMaster(1, P.FADE_IN / 1000);
-        soundReturn(P.FADE_IN / 1000, P.HOLD / 1000);
-        voidAnim = { t0: performance.now(), ms: P.FADE_IN, from: 1, to: 0, el: true };
-        document.body.style.setProperty('--purge-body-ms', `${P.FADE_IN}ms`);
-        document.body.classList.remove('purge-world');
-      });
-      later(T_HOLD, () => {
-        // 5) 一瞬すべてが止まる（ため）。最後に吸いこむような上がり音
+      later(T_PUSH, () => {
+        // 4) 闇に赤いランプが2つ灯り「消しゴムで消せ！」。闇は消せるキャンバスに入れかえる
+        setMaster(1);
+        fillDark();
         voidEl.hidden = true;
         voidEl.style.opacity = '';
-        voidAnim = null;
-        view.setVoid(0);
-        const h = P.HOLD / 1000;
-        tone(90, Math.max(0, h - 0.3), 0.3, 'sawtooth', 0.14, 1800);
-        noise(Math.max(0, h - 0.28), 0.26, 0.22, 3000, 0.6);
-      });
-      later(T_JACKPOT, () => {
-        // 6) 確変！ 止まっていた絶消が祓滅にひっくり返り、色が一気に戻って、画面いっぱいのフィーバー
-        document.body.style.removeProperty('--purge-body-ms');
-        stage.classList.remove('purging', 'purge-mono');
-        stage.classList.add('purge-color');
-        later(1000, () => stage.classList.remove('purge-color'));
-        flashT = performance.now();
-        kick();
-        jackpot(() => later(300, onRelease));
+        waitPush(push, () => {
+          // 5) 大きな消しゴムが闇をゴシゴシ消す。音はうなりと和音が2オクターブ上がっていく
+          soundReturn(P.ERASE / 1000, P.HOLD / 1000);
+          voidAnim = { t0: performance.now(), ms: P.ERASE, from: 1, to: 0 };
+          document.body.style.setProperty('--purge-body-ms', `${P.ERASE}ms`);
+          document.body.classList.remove('purge-world');
+          later(150, () => { pushUi.classList.add('off'); });
+          startErase(eraserInfo, () => {
+            // 6) 消し終わった瞬間、まわりの電飾が一気に点く → ため
+            pushUi.hidden = true;
+            pushUi.className = 'push-ui';
+            pctx.clearRect(0, 0, gW, gH);
+            voidAnim = null;
+            view.setVoid(0);
+            lampsOn();
+            const h = P.HOLD / 1000;
+            tone(90, Math.max(0, h - 0.3), 0.3, 'sawtooth', 0.14, 1800);
+            noise(Math.max(0, h - 0.28), 0.26, 0.22, 3000, 0.6);
+            later(P.HOLD, () => {
+              // 7) 確変！ ガラスが砕け落ち、止まっていた絶消が祓滅にひっくり返り、色が一気に戻って、画面いっぱいのフィーバー
+              document.body.style.removeProperty('--purge-body-ms');
+              stage.classList.remove('purging', 'purge-mono');
+              stage.classList.add('purge-color');
+              glassCanvas.classList.remove('mono');
+              later(1000, () => stage.classList.remove('purge-color'));
+              flashT = performance.now();
+              kick();
+              jackpot(() => later(300, onRelease));
+            });
+          });
+        });
       });
     }
 
@@ -1089,6 +1515,22 @@
       libText.hidden = true;
       voidEl.hidden = true;
       voidEl.style.opacity = '';
+      if (pushWait) {
+        pushUi.removeEventListener('pointerdown', pushWait.onTap);
+        window.removeEventListener('keydown', pushWait.onKey, true);
+        pushWait = null;
+      }
+      pushUi.hidden = true;
+      pushUi.className = 'push-ui';
+      eraseAnim = null;
+      eraseCanvas.hidden = true;
+      glass = null;
+      glassCanvas.hidden = true;
+      glassCanvas.classList.remove('mono');
+      gctx.setTransform(1, 0, 0, 1, 0, 0);
+      gctx.clearRect(0, 0, glassCanvas.width, glassCanvas.height);
+      pctx.setTransform(1, 0, 0, 1, 0, 0);
+      pctx.clearRect(0, 0, pushCanvas.width, pushCanvas.height);
       fRun = false;
       fParts = [];
       fever.hidden = true;
