@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>消しゴムはじき</title>
-  <!-- 「白滅」の文字に使う筆文字風フォント（Google Fonts）。使う2文字だけを読み込む -->
+  <!-- 「黒滅」の文字に使う筆文字風フォント（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%99%BD%E6%BB%85&amp;display=swap">
-  <!-- 「黒滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E9%BB%92%E6%BB%85%E7%B5%B6%E6%B6%88PERFCT%21%E3%81%9B%EF%BC%81A&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E9%BB%92%E6%BB%85&amp;display=swap">
+  <!-- 「白滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E7%99%BD%E6%BB%85%E7%B5%B6%E6%B6%88PERFCT%21%E3%81%9B%EF%BC%81A&amp;display=swap">
+  <link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
   <header>
@@ -28,7 +28,7 @@
     <div id="modes" class="modes">
       <button type="button" class="mode" data-mode="classic" aria-pressed="true">
         <span class="mode-name">はじき落とし</span>
-        <span class="mode-desc">相手の消しゴムを机から落としたら1本、3本先取。落書きを消して穢れがたまると「黒滅」も撃てる。</span>
+        <span class="mode-desc">相手の消しゴムを机から落としたら1本、3本先取。落書きを消して穢れがたまると「白滅」も撃てる。</span>
       </button>
       <button type="button" class="mode" data-mode="jintori" aria-pressed="false">
         <span class="mode-name">陣取り（消す）</span>
@@ -45,9 +45,9 @@
           <li>押さえた位置で回転が決まります。真ん中を押さえればまっすぐ、横にずらして押さえるほど強く回って曲がります。押さえた所に指マーク、机の上に予想コースが出ます。</li>
           <li>往復するパワーゲージをタップ（またはスペースキー）で止めると、手がその位置を指ではじきます。</li>
           <li>相手を机から落としたら1本。3本先取で勝ちです。ふつうに当てただけでは一撃で落ちません。</li>
-          <li>赤く光る所は弱点です。パワー最大（真っ赤）で相手の弱点に当てると、必殺「白滅」で大きく吹き飛ばせます。</li>
-          <li>机には鉛筆の落書きがあり、消しゴムが通ると消えます。消すほど自分の消しゴムに穢れがたまって黒くなり、黒鉛で少しよく滑るようになります。穢れがたまりきると「開放可能」と表示され、「黒滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を大きく吹き飛ばして、消しゴムは白に戻ります。たまった穢れは次の本へ引き継がれます。</li>
-          <li>相手の穢れが「開放可能」のときに白滅を決めると、大技「絶消（ぜっしょう）」になります。落書きとふたりの穢れ、そして相手の消しゴムまで、机と自分以外のすべてが消し飛び、その本の勝ちです。</li>
+          <li>赤く光る所は弱点です。パワー最大（真っ赤）で相手の弱点に当てると、必殺「黒滅」で大きく吹き飛ばせます。</li>
+          <li>机には鉛筆の落書きがあり、消しゴムが通ると消えます。消すほど自分の消しゴムに穢れがたまって黒くなり、黒鉛で少しよく滑るようになります。穢れがたまりきると「開放可能」と表示され、「白滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を大きく吹き飛ばして、消しゴムは白に戻ります。たまった穢れは次の本へ引き継がれます。</li>
+          <li>相手の穢れが「開放可能」のときに黒滅を決めると、大技「絶消（ぜっしょう）」になります。落書きとふたりの穢れ、そして相手の消しゴムまで、机と自分以外のすべてが消し飛び、その本の勝ちです。</li>
           <li>オンライン対戦では自分の番だけ操作でき、相手の操作もこちらの画面に出ます。</li>
         </ul>
       </div>
@@ -58,9 +58,9 @@
           <li>机いっぱいの鉛筆の落書きを、消しゴムが通った所から消していきます。消した所はその消しゴムの持ち主の陣地（うすい色）です。当てられて滑った相手の跡は相手の陣地になります。一度消した所は取り返せません。</li>
           <li>消すと横に消しカスがこぼれ、次の番からは誰でも拾えます。拾うと大きく重くなり押し負けにくくなりますが、滑る距離が短くなり、机のふちの手前で落ちやすく、弱点も大きくなります。</li>
           <li>強く当てられると、吸収したカスが飛び散って小さくなります。大きい相手を削るとスローになります。</li>
-          <li>白滅（パワー最大で相手の弱点に当てる）は、相手を削る技です。カスを大量に吐き出させ、本体も少し小さくします。</li>
-          <li>消すほど自分の消しゴムに穢れがたまって黒くなり、黒鉛で少しよく滑るようになります。穢れがたまりきると「開放可能」と表示され、「黒滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を吹き飛ばしてカスを吐き出させ、消しゴムは白に戻ります。</li>
-          <li>相手の穢れが「開放可能」のときに白滅を決めると、一発逆転の大技「絶消（ぜっしょう）」になります。陣地・落書き・消しカス・定規の柵・ふたりの穢れ、そして相手の消しゴムまで、机と自分以外のすべてが消し飛び、その場で勝ちです。</li>
+          <li>黒滅（パワー最大で相手の弱点に当てる）は、相手を削る技です。カスを大量に吐き出させ、本体も少し小さくします。</li>
+          <li>消すほど自分の消しゴムに穢れがたまって黒くなり、黒鉛で少しよく滑るようになります。穢れがたまりきると「開放可能」と表示され、「白滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を吹き飛ばしてカスを吐き出させ、消しゴムは白に戻ります。</li>
+          <li>相手の穢れが「開放可能」のときに黒滅を決めると、一発逆転の大技「絶消（ぜっしょう）」になります。陣地・落書き・消しカス・定規の柵・ふたりの穢れ、そして相手の消しゴムまで、机と自分以外のすべてが消し飛び、その場で勝ちです。</li>
           <li>机のふちには動かない定規の柵があり、当たるとはね返ります。まん中と四すみはあいていて、そこからは落ちます。</li>
           <li>ターンが終わるたびに先生が採点します。おたがい8回で、消した広さが多いほうの勝ち。その前に相手を机から落としても勝ちです。</li>
         </ul>
@@ -124,7 +124,7 @@
       </div>
     </div>
     <!-- 陣取りモードで消しゴムが真っ黒になったら出る（#27） -->
-    <button id="liberate" class="liberate-btn" type="button" hidden>黒滅</button>
+    <button id="liberate" class="liberate-btn" type="button" hidden>白滅</button>
     <!-- オンライン対戦の通信の状態（net.js） -->
     <p id="net-status" class="net-status" role="status" hidden></p>
 
@@ -145,14 +145,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=41"></script>
-  <script src="view3d.js?v=41"></script>
-  <script src="effects.js?v=41"></script>
-  <script src="jintori.js?v=41"></script>
-  <script src="main.js?v=41"></script>
-  <script src="cpu.js?v=41"></script>
-  <script src="select.js?v=41"></script>
+  <script src="erasers.js?v=42"></script>
+  <script src="view3d.js?v=42"></script>
+  <script src="effects.js?v=42"></script>
+  <script src="jintori.js?v=42"></script>
+  <script src="main.js?v=42"></script>
+  <script src="cpu.js?v=42"></script>
+  <script src="select.js?v=42"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=41"></script>
+  <script src="net.js?v=42"></script>
 </body>
 </html>
