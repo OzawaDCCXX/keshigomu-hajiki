@@ -300,7 +300,7 @@
 
   // ---- 対戦を始める ----
   function randomWeakIndex() {
-    return Math.floor(Math.random() * 8); // main.js の弱点の候補（8か所）のどれか
+    return Math.floor(Math.random() * 5); // main.js の弱点の候補（最初は5か所、WEAK_START）のどれか
   }
 
   // next = true なら3本先取の続きの1本（#33）。穢れや勝ち数は main.js が引き継ぐ
