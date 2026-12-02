@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E9%BB%92%E6%BB%85&amp;display=swap">
   <!-- 「白滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E7%99%BD%E6%BB%85%E7%B5%B6%E6%B6%88PERFCT%21%E3%82%BC%E3%83%B3%E3%83%96%E3%82%B1%E3%82%B7%E3%83%9E%E3%82%B9%E3%82%AB%EF%BC%9FA&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=44">
+  <link rel="stylesheet" href="style.css?v=45">
 </head>
 <body>
   <header>
@@ -41,9 +41,9 @@
       <div class="rules-body" data-rules="classic">
         <h3>はじき落とし</h3>
         <ul>
-          <li>自分の消しゴム（まわりの輪の中）を押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。</li>
-          <li>押さえた位置で回転が決まります。真ん中を押さえればまっすぐ、横にずらして押さえるほど強く回って曲がります。押さえた所に指マーク、机の上に予想コースが出ます。</li>
-          <li>往復するパワーゲージをタップ（またはスペースキー）で止めると、手がその位置を指ではじきます。</li>
+          <li>自分の消しゴムを押したまま後ろへ引っぱり、はなすと飛ぶ向きが決まります。</li>
+          <li>往復するパワーゲージをタップ（またはスペースキー）で止めて強さを決めます。</li>
+          <li>左右に動く回転ゲージを止めると、手が指ではじきます。中央ならまっすぐ、右寄りなら右へ、左寄りなら左へ曲がります。机の上に予想コースが出ます。</li>
           <li>相手を机から落としたら1本。3本先取で勝ちです。ふつうに当てただけでは一撃で落ちません。</li>
           <li>赤く光る所は弱点です。パワー最大（真っ赤）で相手の弱点に当てると、必殺「黒滅」で大きく吹き飛ばせます。</li>
           <li>机には鉛筆の落書きがあり、消しゴムが通ると消えます。消すほど自分の消しゴムに穢れがたまって黒くなり、黒鉛で少しよく滑るようになります。穢れがたまりきると「開放可能」と表示され、「白滅」ボタンが出て、はじく代わりに放てます。まわりの落書きを一気に消し、近くの相手を大きく吹き飛ばして、消しゴムは白に戻ります。たまった穢れは次の本へ引き継がれます。</li>
@@ -54,7 +54,7 @@
       <div class="rules-body" data-rules="jintori">
         <h3>陣取り（消す）</h3>
         <ul>
-          <li>操作は、はじき落としと同じです（押さえた位置で回転、引っぱって向き → パワー）。</li>
+          <li>操作は、はじき落としと同じです（引っぱって向き → パワー → 回転）。</li>
           <li>机いっぱいの鉛筆の落書きを、消しゴムが通った所から消していきます。消した所はその消しゴムの持ち主の陣地（うすい色）です。当てられて滑った相手の跡は相手の陣地になります。一度消した所は取り返せません。</li>
           <li>消すと横に消しカスがこぼれ、次の番からは誰でも拾えます。拾うと大きく重くなり押し負けにくくなりますが、滑る距離が短くなり、机のふちの手前で落ちやすく、弱点も大きくなります。</li>
           <li>強く当てられると、吸収したカスが飛び散って小さくなります。大きい相手を削るとスローになります。</li>
@@ -145,14 +145,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=44"></script>
-  <script src="view3d.js?v=44"></script>
-  <script src="effects.js?v=44"></script>
-  <script src="jintori.js?v=44"></script>
-  <script src="main.js?v=44"></script>
-  <script src="cpu.js?v=44"></script>
-  <script src="select.js?v=44"></script>
+  <script src="erasers.js?v=45"></script>
+  <script src="view3d.js?v=45"></script>
+  <script src="effects.js?v=45"></script>
+  <script src="jintori.js?v=45"></script>
+  <script src="main.js?v=45"></script>
+  <script src="cpu.js?v=45"></script>
+  <script src="select.js?v=45"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=44"></script>
+  <script src="net.js?v=45"></script>
 </body>
 </html>
