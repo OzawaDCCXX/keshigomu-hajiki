@@ -21,7 +21,7 @@ window.ERASER_TYPES = [
     name: 'ミニ',
     desc: '小さく軽い。よく滑るが押し負けやすい。',
     w: 52, h: 28, chamfer: 6,
-    density: 0.003, frictionAir: 0.03, restitution: 0.35,
+    density: 0.003, frictionAir: 0.044, restitution: 0.35, // 0.03 だと全力で机の幅ほど滑り、自滅しやすすぎた（#70）
     deco: 'none',
     stats: { weight: 1, slide: 3, bounce: 2 },
   },
@@ -48,7 +48,7 @@ window.ERASER_TYPES = [
     name: 'ほそなが',
     desc: '細長くて回りやすい。当たり方で大化け。',
     w: 118, h: 26, chamfer: 6,
-    density: 0.004, frictionAir: 0.04, restitution: 0.35,
+    density: 0.004, frictionAir: 0.048, restitution: 0.35, // 細長く回るぶん、ふつうより少しだけ止まりやすく（#70）
     deco: 'stripes',
     stats: { weight: 2, slide: 2, bounce: 2 },
   },
