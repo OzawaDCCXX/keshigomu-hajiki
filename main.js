@@ -38,6 +38,7 @@
   const PRESS_DEAD = 0.18;         // 中心からこの割合までのずれは「まっすぐ」（指で真ん中を押しやすくする）
   const MARK_IN = 0.85;            // 指マークを置ける範囲（消しゴムの大きさに対する割合。ふちぎりぎりは避ける）
   const PRESS_SCALE_MIN = 0.45;    // 消しゴムが小さく映る画面で、押した位置を中心へ縮める割合の下限
+  const PRESS_SCALE_REF = 0.85;    // PC（横幅1280）で消しゴムが映る大きさ（机の上の1あたりのCSSピクセル）
   const SPIN_CURVE = 0.09;         // 回転で進む向きが曲がる度合い（0で曲がらない）
 
   // ---- はじく手のアニメーション（ミリ秒） ----
@@ -84,8 +85,33 @@
   // オーバーレイのキャンバス。高解像度の画面でもぼやけないよう、実際の画素数を増やす
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = WIDTH * dpr;
-  canvas.height = HEIGHT * dpr;
+  const SCREEN = view.screen; // 画面（重ねるキャンバス）の座標の大きさ。スマホ縦持ちでは縦長になる（#54）
+  view.fitCanvas(canvas, dpr);
+
+  // ---- スマホ縦持ちでは机を縦向きに（#54） ----
+  // 幅のせまい縦長の画面なら、カメラを回して机の長い辺を縦にし、手前に自分（ふたりなら先手）を置く。
+  // 物理（Matter.js）の座標は向きに関係なく同じ。演出のキャンバス（effects.js・jintori.js）は毎フレーム大きさを合わせる
+  const stageEl = document.getElementById('stage');
+  const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
+  let nearPlayer = 0; // 縦向きのとき手前に来るプレイヤー
+  function applyLayout() {
+    const portrait = portraitQuery.matches;
+    view.setLayout(portrait, nearPlayer);
+    view.fitCanvas(canvas, dpr);
+    stageEl.classList.toggle('portrait', portrait);
+    stageEl.style.setProperty('--ar', `${SCREEN.w} / ${SCREEN.h}`);
+    updateStageHeight();
+  }
+  // 机の画面の高さ（CSSで机の下の角にボタンを置くのに使う）
+  function updateStageHeight() {
+    const h = view3dCanvas.getBoundingClientRect().height;
+    if (h > 0) stageEl.style.setProperty('--stage-h', `${h}px`);
+  }
+  if (portraitQuery.addEventListener) portraitQuery.addEventListener('change', applyLayout);
+  else portraitQuery.addListener(applyLayout);
+  window.addEventListener('resize', updateStageHeight);
+  if (window.ResizeObserver) new ResizeObserver(updateStageHeight).observe(view3dCanvas);
+  applyLayout();
 
   // 机は物理の世界には置かない（何ともぶつからず、外枠に壁もない）。見た目は view3d.js が描く
 
@@ -274,10 +300,17 @@
     const len = Math.hypot(grab.x, grab.y);
     return len > R ? Vector.mult(grab, R / len) : { x: grab.x, y: grab.y };
   }
-  // 画面での机の縮み具合（PCで1、スマホ縦で0.45ほど）。小さく映るほど押した位置を中心へ縮める
-  function pressScale() {
-    const s = canvas.getBoundingClientRect().width / WIDTH;
-    return Math.min(1, Math.max(PRESS_SCALE_MIN, s));
+  // 消しゴムが画面に映る大きさ（机の上の1あたり何CSSピクセルか）を PC の大きさ（PRESS_SCALE_REF）で割った値。
+  // PCで1、スマホで0.5ほど。小さく映るほど押した位置を中心へ縮める
+  function pressScale(body) {
+    const { x, y } = body.position;
+    const a = view.project(x - 25, y, PICK_HEIGHT);
+    const b = view.project(x + 25, y, PICK_HEIGHT);
+    const c = view.project(x, y - 25, PICK_HEIGHT);
+    const d = view.project(x, y + 25, PICK_HEIGHT);
+    const px = (Math.max(Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(d.x - c.x, d.y - c.y)) / 50)
+      * (canvas.getBoundingClientRect().width / SCREEN.w);
+    return Math.min(1, Math.max(PRESS_SCALE_MIN, px / PRESS_SCALE_REF));
   }
   // 指マークを置ける範囲（消しゴムの中心から見た、回転前の座標での半分の幅・奥行き）
   function markHalf(body) {
@@ -327,7 +360,7 @@
     // 手番のプレイヤーの消しゴム（まわりの輪の中）を押したときだけドラッグ開始
     if (!canGrab(mine, point)) return;
     // 押さえた位置で回転が決まる（#53）
-    const grab = Vector.mult(clampGrab(mine, Vector.sub(point, mine.position)), pressScale());
+    const grab = Vector.mult(clampGrab(mine, Vector.sub(point, mine.position)), pressScale(mine));
     drag = { pointerId: evt.pointerId, point, grab, origin: { x: point.x, y: point.y } };
     netSend('aim', { x: point.x, y: point.y, grab, origin: point });
     canvas.setPointerCapture(evt.pointerId);
@@ -1085,6 +1118,9 @@
   window.addEventListener('keshigomu:start', (evt) => {
     const { picks, cpu } = evt.detail;
     online = evt.detail.online ? { local: evt.detail.online.local } : null;
+    // 縦向きの手前は、オンラインなら自分、ふたりやCPU対戦ならプレイヤー1（先手）
+    nearPlayer = online ? online.local : 0;
+    applyLayout();
     mode = evt.detail.mode === 'jintori' ? 'jintori' : 'classic';
     chosen = picks.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
     cpuPlayer = cpu ? 1 : -1;
@@ -1272,7 +1308,7 @@
       const span = 0.6 + Math.abs(spin) * 2.2;
       // 手前側（画面の下側）に、回る向きへ進む弧を描く。少し伸び縮みさせて動きを出す
       const pulse = 0.12 * Math.sin(now / 160);
-      const start = Math.PI / 2 - sign * (span / 2 + pulse);
+      const start = Math.atan2(view.nearDir.z, view.nearDir.x) - sign * (span / 2 + pulse);
       const pts = [];
       for (let i = 0; i <= 24; i++) {
         const a = start + sign * span * (i / 24);
@@ -1296,7 +1332,7 @@
       drawDeskArrow(Vector.sub(tip, Vector.mult(tangent, 2)), Vector.add(tip, Vector.mult(tangent, 6)), color, 6, h);
     }
     // 言葉は消しゴムの奥側（画面の上）に出す
-    const top = view.project(c.x, c.y - r - 14, eraserTop(body));
+    const top = view.project(c.x - view.nearDir.x * (r + 14), c.y - view.nearDir.z * (r + 14), eraserTop(body));
     ctx.save();
     ctx.font = 'bold 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -1310,8 +1346,9 @@
   }
 
   function drawOverlay(now) {
+    view.fitCanvas(canvas, dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
     libBtn.hidden = !(canLiberateNow() && !isAutoTurn());
     if (phase !== 'aim' || !erasers.length) return;
     const b = erasers[current];
@@ -1409,10 +1446,12 @@
     return ratio >= 0.97 ? '#ff2a2a' : `hsl(${50 - ratio * 45}, 95%, 55%)`;
   }
 
-  // 机の下の余白に、パワーゲージを描く（回転は押さえた位置で決まるので、ゲージはパワーだけ。#53）
-  const GAUGE = { x: WIDTH / 2 - 180, w: 360, h: 18, powerY: 500 };
+  // 机の下の余白に、パワーゲージを描く（画面の下から 60 の高さ。回転は押さえた位置で決まるので、ゲージはパワーだけ。#53）
+  const GAUGE = { w: 360, h: 18 };
   function drawGauges(ctx, power) {
-    const { x, w, h } = GAUGE;
+    const { w, h } = GAUGE;
+    const x = SCREEN.w / 2 - w / 2;
+    GAUGE.powerY = SCREEN.h - 60;
     ctx.save();
     // 3Dの机の上でも読みやすいよう、ゲージの後ろに板を敷く
     ctx.fillStyle = 'rgba(255,250,240,0.88)';

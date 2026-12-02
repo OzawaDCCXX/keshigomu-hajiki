@@ -114,17 +114,66 @@
     scene.background = new THREE.Color(0xeadfcb);
     scene.fog = new THREE.Fog(0xeadfcb, 1600, 3200);
 
+    // ---- 画面の向き（#54） ----
+    // 横長の画面（ふつう）：机の長い辺が横。手前（画面の下）が Matter の +y
+    // 縦長の画面（スマホ縦持ち）：カメラを90度回し、机の長い辺を縦にする。
+    //   手前（画面の下）は near のプレイヤーの側（プレイヤー1は左 = -x、プレイヤー2は右 = +x）
+    // screen は画面（重ねるキャンバス）の座標の大きさ。project() はこの大きさで返す
+    const PORTRAIT_SCREEN = { w: 560, h: 800 };
+    const screen = { w: WIDTH, h: HEIGHT, portrait: false, near: 0 };
+    // 手前（カメラ側）へ向かう向き。3Dの座標（x, z が Matter の x, y にあたる）
+    const nearDir = new THREE.Vector3(0, 0, 1);
+
     // 机を手前の斜め上から見下ろすカメラ
     const camera = new THREE.PerspectiveCamera(32, WIDTH / HEIGHT, 10, 5000);
-    // 机が広くなっても全体が入るよう、机の幅に合わせて引く（幅660のときの位置が基準）
-    const camK = DESK.w / 660;
-    const CAMERA_POS = new THREE.Vector3(0, 700 * camK, 610 * camK);
-    const CAMERA_TARGET = new THREE.Vector3(0, -40 * camK, 40 * camK);
+    const CAMERA_POS = new THREE.Vector3();
+    const CAMERA_TARGET = new THREE.Vector3();
+    function placeCamera() {
+      // 机が広くなっても全体が入るよう、手前から見た机の横幅に合わせて引く（幅660のときの位置が基準）
+      // 縦向きは机の奥行きが長いので、真上寄りから見て奥の消しゴムも小さくなりすぎないようにする
+      const k = screen.portrait ? 1.45 : DESK.w / 660;
+      const back = screen.portrait ? 300 : 610;
+      const up = screen.portrait ? 1030 : 700;
+      CAMERA_POS.copy(nearDir).multiplyScalar(back * k);
+      CAMERA_POS.y = up * k;
+      CAMERA_TARGET.copy(nearDir).multiplyScalar((screen.portrait ? 25 : 40) * k);
+      CAMERA_TARGET.y = -40 * k;
+    }
     function resetCamera() {
       camera.position.copy(CAMERA_POS);
       camera.lookAt(CAMERA_TARGET);
     }
+    placeCamera();
     resetCamera();
+
+    // portrait：縦長の画面にするか / near：縦長のとき手前に来るプレイヤー（0 か 1）
+    function setLayout(portrait, near = 0) {
+      portrait = !!portrait;
+      near = portrait ? near : 0;
+      if (screen.portrait === portrait && screen.near === near) return false;
+      screen.portrait = portrait;
+      screen.near = near;
+      screen.w = portrait ? PORTRAIT_SCREEN.w : WIDTH;
+      screen.h = portrait ? PORTRAIT_SCREEN.h : HEIGHT;
+      if (portrait) nearDir.set(near === 1 ? 1 : -1, 0, 0);
+      else nearDir.set(0, 0, 1);
+      renderer.setSize(screen.w, screen.h, false);
+      camera.aspect = screen.w / screen.h;
+      camera.updateProjectionMatrix();
+      placeCamera();
+      resetCamera();
+      return true;
+    }
+
+    // 重ねるキャンバスの画素数を画面の大きさに合わせる（変わったときだけ。変えたら true）
+    function fitCanvas(c, dpr) {
+      const w = Math.round(screen.w * dpr);
+      const h = Math.round(screen.h * dpr);
+      if (c.width === w && c.height === h) return false;
+      c.width = w;
+      c.height = h;
+      return true;
+    }
 
     // ---- 光 ----
     const hemi = new THREE.HemisphereLight(0xfff8ec, 0x8a7458, 0.75);
@@ -451,10 +500,10 @@
     }
 
     const proj = new THREE.Vector3();
-    // Matter 座標 (x, y) と高さ h → 画面（WIDTH × HEIGHT）上の位置
+    // Matter 座標 (x, y) と高さ h → 画面（screen.w × screen.h）上の位置
     function project(x, y, h = 0) {
       proj.set(x - WIDTH / 2, h, y - HEIGHT / 2).project(camera);
-      return { x: ((proj.x + 1) / 2) * WIDTH, y: ((1 - proj.y) / 2) * HEIGHT };
+      return { x: ((proj.x + 1) / 2) * screen.w, y: ((1 - proj.y) / 2) * screen.h };
     }
 
     // ---- 演出を足すための差し込み口 ----
@@ -494,6 +543,8 @@
       eraserObject: (i) => (eraserViews[i] ? eraserViews[i].group : null),
       scene, camera, renderer,
       cameraHome: CAMERA_POS, cameraTarget: CAMERA_TARGET, // いつものカメラ位置と見ている点（変更しないこと）
+      // 画面の向き（#54）。screen は { w, h, portrait, near }、nearDir は手前へ向かう向き（変更しないこと）
+      screen, nearDir, setLayout, fitCanvas,
     };
 
     function render(now) {
