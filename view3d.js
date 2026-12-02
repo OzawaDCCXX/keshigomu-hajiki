@@ -389,25 +389,34 @@
     const TIP_REACH = KNUCKLE.x + SEG * Math.cos(POSE.open[0])
       + SEG * Math.cos(POSE.open[0] + POSE.open[1]) + 6;
 
-    // 消しゴムの中心から、向き dir の逆側のふちまでの距離
-    function backExtent(type, angle, dir) {
+    // 消しゴムの中心から (px, py) ずれた点から、はじく向きの逆へ進んで消しゴムのふちに出るまでの距離
+    function backExtentFrom(type, angle, dir, px, py) {
       const c = Math.cos(-angle);
       const s = Math.sin(-angle);
-      const lx = Math.abs(dir.x * c - dir.y * s);
-      const ly = Math.abs(dir.x * s + dir.y * c);
-      return Math.min(lx > 1e-6 ? type.w / 2 / lx : Infinity, ly > 1e-6 ? type.h / 2 / ly : Infinity);
+      const lx = px * c - py * s;
+      const ly = px * s + py * c;
+      const dx = -(dir.x * c - dir.y * s);
+      const dy = -(dir.x * s + dir.y * c);
+      const tx = Math.abs(dx) > 1e-6 ? ((Math.sign(dx) * type.w) / 2 - lx) / dx : Infinity;
+      const ty = Math.abs(dy) > 1e-6 ? ((Math.sign(dy) * type.h) / 2 - ly) / dy : Infinity;
+      return Math.max(0, Math.min(tx, ty));
     }
 
-    // pose: { x, y（消しゴムの中心）, angle, type, dir, curl, lift, alpha, player } / null で隠す
+    // pose: { x, y（消しゴムの中心）, angle, type, dir, side, curl, lift, alpha, player } / null で隠す
     function setHand(pose) {
       if (!pose) {
         hand.visible = false;
         return;
       }
       hand.visible = true;
-      const gap = backExtent(pose.type, pose.angle, pose.dir) + TIP_REACH + 1;
-      const hx = pose.x - pose.dir.x * gap;
-      const hy = pose.y - pose.dir.y * gap;
+      // side：押さえた点が中心から飛ぶ向きの横（perp = (dir.y, -dir.x)）へずれている量（#53）。
+      // 手はその点の真後ろに構える
+      const side = pose.side || 0;
+      const ox = pose.x + pose.dir.y * side;
+      const oy = pose.y - pose.dir.x * side;
+      const gap = backExtentFrom(pose.type, pose.angle, pose.dir, pose.dir.y * side, -pose.dir.x * side) + TIP_REACH + 1;
+      const hx = ox - pose.dir.x * gap;
+      const hy = oy - pose.dir.y * gap;
       hand.position.set(hx - WIDTH / 2, pose.lift * 120, hy - HEIGHT / 2);
       hand.rotation.set(0, -Math.atan2(pose.dir.y, pose.dir.x), 0);
 
