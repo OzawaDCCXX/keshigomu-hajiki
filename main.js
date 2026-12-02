@@ -32,9 +32,13 @@
   const MIN_PULL = 12;             // これより短いドラッグは向きを決めずに取り消し
   const POWER_GAUGE_PERIOD = 1400; // パワーゲージが 0→最大→0 と1往復する時間（ミリ秒）
 
-  // ---- 回転（スピン） ----
-  const SPIN_GAUGE_PERIOD = 1600;  // 回転ゲージが1往復する時間（ミリ秒）
-  const MAX_SPIN = 0.25;           // 回転ゲージが端のときの回転の速さ（1フレームあたりのラジアン）
+  // ---- 回転（スピン）：消しゴムのどこを押さえてはじくかで決まる（#53） ----
+  // 押さえた点が中心から「飛ぶ向きの横」へずれているほど強く回る（ずれた点を押すと回るのと同じ）
+  const MAX_SPIN = 0.25;           // 消しゴムの端を押さえたときの回転の速さ（1フレームあたりのラジアン）
+  const PRESS_DEAD = 0.18;         // 中心からこの割合までのずれは「まっすぐ」（指で真ん中を押しやすくする）
+  const MARK_IN = 0.85;            // 指マークを置ける範囲（消しゴムの大きさに対する割合。ふちぎりぎりは避ける）
+  const PRESS_SCALE_MIN = 0.45;    // 消しゴムが小さく映る画面で、押した位置を中心へ縮める割合の下限
+  const PRESS_SCALE_REF = 0.85;    // PC（横幅1280）で消しゴムが映る大きさ（机の上の1あたりのCSSピクセル）
   const SPIN_CURVE = 0.09;         // 回転で進む向きが曲がる度合い（0で曲がらない）
 
   // ---- はじく手のアニメーション（ミリ秒） ----
@@ -116,9 +120,9 @@
   let current = 0;       // 手番（0 = プレイヤー1, 1 = プレイヤー2）
   let phase = 'select';  // 'select' 消しゴム選び / 'aim' 狙っている / 'moving' 動いている / 'over' 決着
   let chosen = [TYPES[0], TYPES[0]]; // 各プレイヤーが選んだ消しゴムの種類
-  let drag = null;       // ドラッグ中の情報 { pointerId, point }
-  let shot = null;       // 向きを決めた後のゲージ操作 { stage: 'power'|'spin', dir, power, t0 }
-  let flick = null;      // 手がはじいている最中 { t0, body, x, y, angle, dir, velocity, spin, player, hit }
+  let drag = null;       // ドラッグ中の情報 { pointerId, point, grab（押さえた位置 − 中心）, origin（押した点） }
+  let shot = null;       // 向きを決めた後のパワーゲージ操作 { stage: 'power', dir, grab, power, t0 }
+  let flick = null;      // 手がはじいている最中 { t0, body, x, y, angle, dir, velocity, spin, side, player, hit }
   let stillFrames = 0;   // 連続して止まっているフレーム数
   let turn = null;       // はじいた後のターンの情報 { player, maxPower, contact, zesshou }
   let resultTimer = 0;   // 勝利演出の後に結果を出すタイマー
@@ -250,12 +254,10 @@
     else if (phase === 'waiting') turnEl.textContent = '相手の画面と位置を合わせています…';
     else if (phase === 'grading') turnEl.textContent = '先生が採点しています…';
     else if (isAutoTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
-    else if (isAutoTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
     else if (isAutoTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
     else if (isCpuTurn()) turnEl.textContent = `${name}の番（考え中…）`;
     else if (isRemoteTurn()) turnEl.textContent = `${name}の番（待っています…）`;
     else if (shot && shot.stage === 'power') turnEl.textContent = `${name}：タップでパワーを決める`;
-    else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
     else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
     turnEl.classList.toggle('moving', ['moving', 'flick', 'waiting', 'grading', 'liberate'].includes(phase));
@@ -271,9 +273,10 @@
     return lastPoint;
   }
 
-  // 引いた向きの逆向き（飛ぶ向き）の単位ベクトル。短すぎるときは null
-  function aimDirection(body, point) {
-    const pull = Vector.sub(body.position, point);
+  // 引いた向きの逆向き（飛ぶ向き）の単位ベクトル。短すぎるときは null。
+  // 押さえた点 origin から引いた向きで決まる（消しゴムの端を押さえてまっすぐ引けば、まっすぐ飛ぶ）
+  function aimDirection(origin, point) {
+    const pull = Vector.sub(origin, point);
     if (Vector.magnitude(pull) < MIN_PULL) return null;
     return Vector.normalise(pull);
   }
@@ -286,8 +289,59 @@
   function powerValue(now) {           // 0〜1。0から始まる
     return triangle(now - shot.t0, POWER_GAUGE_PERIOD);
   }
-  function spinValue(now) {            // -1（左回り）〜1（右回り）。中央の0から右へ動き出す
-    return triangle(now - shot.t0, SPIN_GAUGE_PERIOD, 0.25) * 2 - 1;
+
+  // ---- 押さえた位置と回転（#53） ----
+  // grab は「押さえた点 − 消しゴムの中心」（机の上の座標）。消しゴムの上を押せばその点、まわりの輪の
+  // 中を押せばいちばん近いふちを押さえたことになる（指マーク）。スマホのように消しゴムが小さく映る
+  // ときは、押した位置を中心へ縮めて受け取り、輪の中での位置で決められるようにする（pressScale）
+  const rot = (v, a) => ({ x: v.x * Math.cos(a) - v.y * Math.sin(a), y: v.x * Math.sin(a) + v.y * Math.cos(a) });
+  function clampGrab(body, grab) {
+    const R = grabRadius(body);
+    const len = Math.hypot(grab.x, grab.y);
+    return len > R ? Vector.mult(grab, R / len) : { x: grab.x, y: grab.y };
+  }
+  // 消しゴムが画面に映る大きさ（机の上の1あたり何CSSピクセルか）を PC の大きさ（PRESS_SCALE_REF）で割った値。
+  // PCで1、スマホで0.5ほど。小さく映るほど押した位置を中心へ縮める
+  function pressScale(body) {
+    const { x, y } = body.position;
+    const a = view.project(x - 25, y, PICK_HEIGHT);
+    const b = view.project(x + 25, y, PICK_HEIGHT);
+    const c = view.project(x, y - 25, PICK_HEIGHT);
+    const d = view.project(x, y + 25, PICK_HEIGHT);
+    const px = (Math.max(Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(d.x - c.x, d.y - c.y)) / 50)
+      * (canvas.getBoundingClientRect().width / SCREEN.w);
+    return Math.min(1, Math.max(PRESS_SCALE_MIN, px / PRESS_SCALE_REF));
+  }
+  // 指マークを置ける範囲（消しゴムの中心から見た、回転前の座標での半分の幅・奥行き）
+  function markHalf(body) {
+    const t = sizeOf(body);
+    return { a: (t.w / 2) * MARK_IN, b: (t.h / 2) * MARK_IN };
+  }
+  // 押さえた位置 grab と飛ぶ向き dir から：指マークの位置 mark（中心からのずれ）・回転 spin（-1〜1、
+  // 正は画面で時計回り）・手をずらす量 side（飛ぶ向きの横方向 perp = (dir.y, -dir.x) へのずれ）
+  function pressInfo(body, grab, dir) {
+    const { a, b } = markHalf(body);
+    const g = rot(grab || { x: 0, y: 0 }, -body.angle);
+    const local = { x: Math.max(-a, Math.min(a, g.x)), y: Math.max(-b, Math.min(b, g.y)) };
+    const mark = rot(local, body.angle);
+    if (!dir) return { mark, spin: 0, side: 0 };
+    // 中心より横を押して前へはじくと回る。向きは「ずれ × 力」の外積の向き（画面の時計回りが正）。
+    // いちばん横（角）を押さえたときが最大
+    const perp = { x: dir.y, y: -dir.x };
+    const pl = rot(perp, -body.angle);
+    const reach = Math.abs(pl.x) * a + Math.abs(pl.y) * b;
+    const raw = reach > 0 ? (local.x * pl.x + local.y * pl.y) / reach : 0;
+    const spin = Math.sign(raw) * Math.min(1, Math.max(0, (Math.abs(raw) - PRESS_DEAD) / (1 - PRESS_DEAD)));
+    return { mark, spin, side: Vector.dot(mark, perp) };
+  }
+  // spin（-1〜1）になる押さえ位置（CPUや動作確認用。pressInfo の逆算）
+  function grabForSpin(body, dir, spin) {
+    if (!spin) return { x: 0, y: 0 };
+    const { a, b } = markHalf(body);
+    const pl = rot({ x: dir.y, y: -dir.x }, -body.angle);
+    const s = Math.max(-1, Math.min(1, spin));
+    const raw = Math.sign(s) * (PRESS_DEAD + Math.abs(s) * (1 - PRESS_DEAD));
+    return rot({ x: Math.sign(pl.x) * a * raw, y: Math.sign(pl.y) * b * raw }, body.angle);
   }
 
   // 指でも押しやすいよう、消しゴム本体より少し広い範囲（目印の輪）でつかめる
@@ -305,7 +359,10 @@
     const mine = erasers[current];
     // 手番のプレイヤーの消しゴム（まわりの輪の中）を押したときだけドラッグ開始
     if (!canGrab(mine, point)) return;
-    drag = { pointerId: evt.pointerId, point };
+    // 押さえた位置で回転が決まる（#53）
+    const grab = Vector.mult(clampGrab(mine, Vector.sub(point, mine.position)), pressScale(mine));
+    drag = { pointerId: evt.pointerId, point, grab, origin: { x: point.x, y: point.y } };
+    netSend('aim', { x: point.x, y: point.y, grab, origin: point });
     canvas.setPointerCapture(evt.pointerId);
     canvas.style.cursor = 'grabbing';
     evt.preventDefault();
@@ -314,7 +371,7 @@
   canvas.addEventListener('pointermove', (evt) => {
     if (drag && evt.pointerId === drag.pointerId) {
       drag.point = toWorld(evt);
-      netSend('aim', drag.point);
+      netSend('aim', { x: drag.point.x, y: drag.point.y, grab: drag.grab, origin: drag.origin });
       return;
     }
     // ドラッグしていないときは、つかめる消しゴムの上でカーソルを変える
@@ -333,39 +390,34 @@
   // ドラッグを離したら向きを固定し、パワーゲージを動かし始める
   function endDrag(evt, ok) {
     if (!drag || evt.pointerId !== drag.pointerId) return;
-    const dir = aimDirection(erasers[current], toWorld(evt));
+    const dir = aimDirection(drag.origin, toWorld(evt));
+    const { grab } = drag;
     drag = null;
     canvas.style.cursor = 'default';
     if (!ok || !dir) { netSend('aim', null); return; } // ほとんど引いていなければ取り消し
-    shot = { stage: 'power', dir, power: 0, t0: performance.now() };
-    netSend('release', { dir });
+    shot = { stage: 'power', dir, grab, power: 0, t0: performance.now() };
+    netSend('release', { dir, grab });
     updateTurnLabel();
   }
 
   canvas.addEventListener('pointerup', (evt) => endDrag(evt, true));
   canvas.addEventListener('pointercancel', (evt) => endDrag(evt, false));
 
-  // ゲージを止める：1回目でパワー、2回目で回転が決まり、はじく
+  // パワーゲージを止めたら、手が指で弾くアニメーションを始める（当たった瞬間に飛ぶ）。
+  // 回転は押さえた位置で決まっている（#53）
   function stopGauge() {
     if (!shot || phase !== 'aim') return;
     const now = performance.now();
-    if (shot.stage === 'power') {
-      shot.power = powerValue(now);
-      shot.stage = 'spin';
-      shot.t0 = now;
-      netSend('power', { power: shot.power });
-      updateTurnLabel();
-      return;
-    }
-    // 回転も決まったら、手が指で弾くアニメーションを始める（当たった瞬間に飛ぶ）
-    const spin = spinValue(now);
+    const power = powerValue(now);
     // オンライン対戦では、はじく直前の位置もいっしょに送る（相手の画面とそろえるため）
-    netSend('shot', { dir: shot.dir, power: shot.power, spin, state: snapshot(), turnNo: turnNo + 1 });
-    startFlick(now, shot.dir, shot.power, spin);
+    netSend('shot', { dir: shot.dir, power, grab: shot.grab, state: snapshot(), turnNo: turnNo + 1 });
+    startFlick(now, shot.dir, power, shot.grab);
   }
 
-  function startFlick(now, dir, power, spin) {
+  function startFlick(now, dir, power, grab) {
     const body = erasers[current];
+    const press = pressInfo(body, grab, dir);
+    const spin = press.spin;
     turnNo++;
     flick = {
       t0: now,
@@ -376,6 +428,7 @@
       dir,
       velocity: Vector.mult(dir, power * MAX_SPEED),
       spin: spin * MAX_SPIN,
+      side: press.side,
       power,
       player: current,
       hit: false,
@@ -713,15 +766,13 @@
       }
       if (phase !== 'aim' || !isRemoteTurn()) return;
       if (kind === 'aim') {
-        drag = d ? { pointerId: 'remote', point: d } : null;
+        drag = d ? {
+          pointerId: 'remote', point: { x: d.x, y: d.y }, grab: d.grab || { x: 0, y: 0 },
+          origin: d.origin || erasers[current].position,
+        } : null;
       } else if (kind === 'release') {
         drag = null;
-        shot = { stage: 'power', dir: d.dir, power: 0, t0: performance.now() };
-      } else if (kind === 'power') {
-        if (!shot) return;
-        shot.power = d.power;
-        shot.stage = 'spin';
-        shot.t0 = performance.now();
+        shot = { stage: 'power', dir: d.dir, grab: d.grab || { x: 0, y: 0 }, power: 0, t0: performance.now() };
       } else if (kind === 'cancel') {
         shot = null;
       } else if (kind === 'liberate') {
@@ -735,7 +786,7 @@
         drag = null;
         if (d.turnNo !== turnNo + 1) return;
         applyState(d.state);
-        startFlick(performance.now(), d.dir, d.power, d.spin);
+        startFlick(performance.now(), d.dir, d.power, d.grab || { x: 0, y: 0 });
         return;
       }
       updateTurnLabel();
@@ -923,7 +974,7 @@
     return Math.min(p.x - DESK_LEFT, DESK_RIGHT - p.x, p.y - DESK_TOP, DESK_BOTTOM - p.y);
   }
 
-  // cpu.js が使う操作口。CPUも人間と同じ手順（向き→パワーゲージ→回転ゲージ）でしかはじけない
+  // cpu.js が使う操作口。CPUも人間と同じ手順（押さえて引っぱる→パワーゲージ）でしかはじけない
   window.keshigomuAI = {
     get matchId() { return matchId; },
     get cpuPlayer() { return cpuPlayer; },
@@ -938,22 +989,25 @@
     get gaugeT0() { return shot ? shot.t0 : 0; },
     get erasers() { return erasers; },
     POWER_GAUGE_PERIOD,
-    SPIN_GAUGE_PERIOD,
     MAX_POWER,
     simulate: simulateShot,
+    // 回転 spin（-1〜1）になる押さえ位置
+    grabFor(dir, spin) { return grabForSpin(erasers[cpuPlayer], dir, spin); },
     edgeDistance,
-    // 引っぱっている指の位置（手と点線が人間のときと同じように出る）
-    setDrag(point) {
+    // 押さえた位置 grab と引っぱっている指の位置（手と点線が人間のときと同じように出る）
+    setDrag(point, grab) {
       if (phase !== 'aim' || !isCpuTurn() || shot) return false;
-      drag = point ? { pointerId: 'cpu', point } : null;
+      const g = grab || { x: 0, y: 0 };
+      drag = point ? { pointerId: 'cpu', point, grab: g, origin: Vector.add(erasers[cpuPlayer].position, g) } : null;
       updateTurnLabel();
       return true;
     },
     // 指をはなして向きを決め、パワーゲージを動かし始める
     release(dir) {
       if (phase !== 'aim' || !isCpuTurn() || shot) return false;
+      const grab = drag && drag.grab ? drag.grab : { x: 0, y: 0 };
       drag = null;
-      shot = { stage: 'power', dir, power: 0, t0: performance.now() };
+      shot = { stage: 'power', dir, grab, power: 0, t0: performance.now() };
       updateTurnLabel();
       return true;
     },
@@ -1100,9 +1154,10 @@
 
   // ---- 描画（毎フレーム）：3Dの机と消しゴム、手、オーバーレイ ----
   const SPIN_COLORS = { left: '#7c5cd6', right: '#d6a23a' };
-  const SPIN_DEAD = 0.08; // 回転ゲージの中央付近は「まっすぐ」とみなす
+  const SPIN_DEAD = 0.01;    // これより弱い回転は「まっすぐ」（押さえた位置の真ん中付近は回転0になる）
+  const PREVIEW_POWER = 0.6; // 引っぱっている間の予想コースは、このパワーで描く（強さはまだ決まっていない）
 
-  // 回転ゲージの値 → 曲がる向きの言葉
+  // 回転の値 → 曲がる向きの言葉
   function spinWord(spin) {
     if (Math.abs(spin) < SPIN_DEAD) return 'まっすぐ';
     return spin > 0 ? '右回り → 右へ曲がる' : '左回り → 左へ曲がる';
@@ -1143,7 +1198,7 @@
     ctx.restore();
   }
 
-  // 回転ゲージの値のまま飛ばしたときの、ぶつからなかった場合のコース
+  // その回転のまま飛ばしたときの、ぶつからなかった場合のコース
   // （main.js の曲がり方と Matter.js の減速を同じ式でまねる）
   function predictPath(body, dir, power, spin) {
     const fa = airOf(body);
@@ -1203,6 +1258,38 @@
       ctx.fill();
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  // 押さえている点の指マーク（消しゴムの上面に描く）
+  function drawFingerMark(body, mark) {
+    const h = eraserTop(body);
+    const p = Vector.add(body.position, mark);
+    const pts = (r) => {
+      const list = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        list.push({ x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r });
+      }
+      return list;
+    };
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.strokeStyle = 'rgba(40,25,10,0.9)';
+    deskPath(pts(9), h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 指紋っぽい内側の輪と、押さえている点
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = PLAYERS[current].color;
+    deskPath(pts(5.5), h);
+    ctx.stroke();
+    ctx.fillStyle = PLAYERS[current].color;
+    deskPath(pts(2.2), h);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1283,31 +1370,32 @@
       ctx.restore();
     }
 
-    // ドラッグ中：引いている線と、飛ぶ向きの矢印（強さはこの後のゲージで決める）
+    // ドラッグ中：引いている線と、押さえた位置で決まる曲がり方の予想コース（強さはこの後のゲージで決める）
     if (drag) {
-      const dir = aimDirection(b, drag.point);
+      const dir = aimDirection(drag.origin, drag.point);
+      const press = pressInfo(b, drag.grab, dir);
       ctx.save();
       ctx.setLineDash([6, 6]);
       ctx.strokeStyle = 'rgba(255,255,255,0.9)';
       ctx.lineWidth = 2;
-      deskPath([b.position, drag.point], PICK_HEIGHT);
+      deskPath([drag.origin, drag.point], PICK_HEIGHT);
       ctx.stroke();
       ctx.restore();
-      if (dir) drawDeskArrow(b.position, Vector.add(b.position, Vector.mult(dir, 120)), 'rgba(255,255,255,0.9)', 6);
+      if (dir) {
+        drawPrediction(b, dir, PREVIEW_POWER, press.spin);
+        drawSpinMarker(b, press.spin, now);
+      }
+      drawFingerMark(b, press.mark);
     }
 
-    // ゲージ操作中：固定した向きの矢印（長さ＝パワー）とゲージ。回転を決めるときは曲がるコースも出す
+    // パワーゲージ操作中：今止めたらこう飛ぶ、という予想コース（長さ＝パワー）とゲージ
     if (shot) {
-      const power = shot.stage === 'power' ? powerValue(now) : shot.power;
-      const spin = shot.stage === 'spin' ? spinValue(now) : 0;
-      if (shot.stage === 'spin') {
-        drawPrediction(b, shot.dir, power, spin);
-        drawSpinMarker(b, spin, now);
-      } else {
-        const to = Vector.add(b.position, Vector.mult(shot.dir, 40 + power * 160));
-        drawDeskArrow(b.position, to, powerColor(power), 6 + power * 4);
-      }
-      drawGauges(ctx, power, spin);
+      const power = powerValue(now);
+      const press = pressInfo(b, shot.grab, shot.dir);
+      drawPrediction(b, shot.dir, Math.max(power, 0.05), press.spin);
+      drawSpinMarker(b, press.spin, now);
+      drawFingerMark(b, press.mark);
+      drawGauges(ctx, power);
       fx.setWeakBoost(power >= MAX_POWER);
     } else {
       fx.setWeakBoost(false);
@@ -1328,19 +1416,21 @@
       const lift = Math.max(0, (t - 560) / (FLICK_END - 560));
       view.setHand({
         x: flick.x, y: flick.y, angle: flick.angle, type: sizeOf(flick.body),
-        dir: flick.dir, curl, lift, alpha: 1 - lift, player: flick.player,
+        dir: flick.dir, side: flick.side, curl, lift, alpha: 1 - lift, player: flick.player,
       });
       return;
     }
     const b = erasers[current];
-    const dir = phase === 'aim' && b && (shot ? shot.dir : drag && aimDirection(b, drag.point));
+    const dir = phase === 'aim' && b && (shot ? shot.dir : drag && aimDirection(drag.origin, drag.point));
     if (!dir) {
       view.setHand(null);
       return;
     }
+    // 手は押さえた点の真後ろから、その点をねらって構える（#53）
+    const { side } = pressInfo(b, shot ? shot.grab : drag.grab, dir);
     view.setHand({
       x: b.position.x, y: b.position.y, angle: b.angle, type: sizeOf(b),
-      dir, curl: 1, lift: 0, alpha: 1, player: current,
+      dir, side, curl: 1, lift: 0, alpha: 1, player: current,
     });
   }
 
@@ -1356,26 +1446,23 @@
     return ratio >= 0.97 ? '#ff2a2a' : `hsl(${50 - ratio * 45}, 95%, 55%)`;
   }
 
-  // 机の下の余白に、パワーゲージと回転ゲージを描く（画面の下から 72・44 の高さ）
+  // 机の下の余白に、パワーゲージを描く（画面の下から 60 の高さ。回転は押さえた位置で決まるので、ゲージはパワーだけ。#53）
   const GAUGE = { w: 360, h: 18 };
-  function drawGauges(ctx, power, spin) {
+  function drawGauges(ctx, power) {
     const { w, h } = GAUGE;
     const x = SCREEN.w / 2 - w / 2;
-    GAUGE.powerY = SCREEN.h - 72;
-    GAUGE.spinY = SCREEN.h - 44;
-    const active = shot.stage;
+    GAUGE.powerY = SCREEN.h - 60;
     ctx.save();
     // 3Dの机の上でも読みやすいよう、ゲージの後ろに板を敷く
     ctx.fillStyle = 'rgba(255,250,240,0.88)';
     ctx.beginPath();
-    ctx.roundRect(x - 78, GAUGE.powerY - 12, w + 136, GAUGE.spinY + h + 24 - (GAUGE.powerY - 12), 12);
+    ctx.roundRect(x - 78, GAUGE.powerY - 12, w + 136, h + 24, 12);
     ctx.fill();
     ctx.font = 'bold 14px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
 
     // パワー：左から右へ伸びるバー
     let y = GAUGE.powerY;
-    ctx.globalAlpha = active === 'power' ? 1 : 0.75;
     drawTrack(ctx, x, y, w, h);
     ctx.fillStyle = powerColor(power);
     ctx.fillRect(x, y, w * power, h);
@@ -1401,27 +1488,6 @@
       ctx.restore();
     }
 
-    // 回転：中央から左右へ動くカーソル（パワーを決めるまでは薄く表示）
-    y = GAUGE.spinY;
-    ctx.globalAlpha = active === 'spin' ? 1 : 0.35;
-    drawTrack(ctx, x, y, w, h);
-    const cx = x + w / 2;
-    const px = cx + spin * (w / 2);
-    ctx.fillStyle = spin < 0 ? SPIN_COLORS.left : SPIN_COLORS.right;
-    ctx.fillRect(Math.min(cx, px), y, Math.abs(px - cx), h);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - 1, y - 3, 2, h + 6); // 中央（回転なし）の目印
-    ctx.fillStyle = '#3a2f25';
-    ctx.fillRect(px - 3, y - 5, 6, h + 10); // カーソル
-    ctx.textAlign = 'right';
-    ctx.fillText('回転', x - 10, y + h / 2);
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('↺ 左回り・左へ曲がる', x, y + h + 12);
-    ctx.textAlign = 'center';
-    ctx.fillText('まっすぐ', cx, y + h + 12);
-    ctx.textAlign = 'right';
-    ctx.fillText('右へ曲がる・右回り ↻', x + w, y + h + 12);
     ctx.restore();
   }
 
@@ -1533,11 +1599,13 @@
     runner,
     fx,
     // 動作確認用：向き (dx, dy)・パワー 0〜1・回転 -1〜1 で今の手番の消しゴムをはじく
+    // （回転はその回転になる位置を押さえたことにする）
     debugShoot(dx, dy, power, spin = 0) {
       if (phase !== 'aim' || isAutoTurn()) return false;
       const dir = Vector.normalise({ x: dx, y: dy });
-      netSend('shot', { dir, power, spin, state: snapshot(), turnNo: turnNo + 1 });
-      startFlick(performance.now(), dir, power, spin);
+      const grab = grabForSpin(erasers[current], dir, spin);
+      netSend('shot', { dir, power, grab, state: snapshot(), turnNo: turnNo + 1 });
+      startFlick(performance.now(), dir, power, grab);
       return true;
     },
     view,

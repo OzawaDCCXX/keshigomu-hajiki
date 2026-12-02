@@ -1,9 +1,9 @@
 // CPU対戦（#20）
 // 相手はレベル別の小学生キャラ。CPUも人間と同じ手順ではじく（ズルなし）：
 //   ① 頭の中で何通りかはじき方を試して（main.js の simulateShot）、ねらう向き・パワー・回転を決める
-//   ② 消しゴムを引っぱって向きを決める（ねらいにはレベルに応じたブレが入る）
-//   ③ 動いているパワーゲージ・回転ゲージを、ねらった値のところで止める（止める時刻にもブレが入る）
-// ゲージを止めた瞬間にゲージが指している値がそのまま使われるので、ブレればパワーも回転もずれる。
+//   ② 回転に合わせた位置を押さえ、消しゴムを引っぱって向きを決める（押さえる位置・ねらいにはレベルに応じたブレが入る）
+//   ③ 動いているパワーゲージを、ねらった値のところで止める（止める時刻にもブレが入る）
+// ゲージを止めた瞬間にゲージが指している値がそのまま使われるので、ブレればパワーもずれる。
 
 (() => {
   'use strict';
@@ -52,6 +52,7 @@
   // ---- キャラクターと強さ ----
   //   aimSigma     … ねらう向きのブレ（ラジアンの標準偏差）
   //   timeSigma    … ゲージを止める時刻のブレ（ミリ秒の標準偏差。パワー最大の範囲は約±20ミリ秒）
+  //   spinSigma    … 押さえる位置のブレ（回転 -1〜1 にしたときの標準偏差）
   //   search       … はじき方を先読みで比べるか（false なら相手に向かってまっすぐ）
   //   pickTop      … 点数の高い上位何手から選ぶか（1 ならいちばん良い手）
   //   zesshouRate  … 弱点をねらえるとき「黒滅」をしかける確率
@@ -59,7 +60,7 @@
     {
       id: 'shoko', level: 1, name: 'しょうこちゃん', eraser: 'bouncy',
       desc: '小学2年生。元気いっぱいだけど、ねらいはけっこう大ざっぱ。',
-      aimSigma: 6 * DEG, timeSigma: 110, search: false, pickTop: 1, zesshouRate: 0,
+      aimSigma: 6 * DEG, timeSigma: 110, spinSigma: 0.27, search: false, pickTop: 1, zesshouRate: 0,
       lines: {
         start: ['ひゅーひょいだよ'],
         think: ['ひゅーひょいだよ'],
@@ -72,7 +73,7 @@
     {
       id: 'suguru', level: 2, name: 'すぐるくん', eraser: 'normal',
       desc: '小学4年生。負けずぎらいのスポーツ少年。机のふちに追いこむのがうまい。',
-      aimSigma: 2.2 * DEG, timeSigma: 40, search: true, pickTop: 3, zesshouRate: 0.3,
+      aimSigma: 2.2 * DEG, timeSigma: 40, spinSigma: 0.1, search: true, pickTop: 3, zesshouRate: 0.3,
       lines: {
         start: ['この戦いには意味がある意義もね'],
         think: ['この戦いには意味がある意義もね'],
@@ -86,7 +87,7 @@
     {
       id: 'satoru', level: 3, name: 'さとるくん', eraser: 'jumbo',
       desc: '小学6年生。消しゴムはじき研究家。弱点をねらう「黒滅」が得意。',
-      aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85,
+      aimSigma: 0.7 * DEG, timeSigma: 13, spinSigma: 0.03, search: true, pickTop: 1, zesshouRate: 0.85,
       lines: {
         start: ['僕最強だから'],
         think: ['なんでそんなに弱いのか意味わからん'],
@@ -279,35 +280,26 @@
       for (const e of [k * P + (v * P) / 2, k * P + P - (v * P) / 2]) if (e >= after) return e;
     }
   }
-  function spinTime(value, after) {
-    const P = AI.SPIN_GAUGE_PERIOD;
-    const u = (clamp(value, -1, 1) + 1) / 2; // main.js の spinValue の逆算
-    const fs = [u / 2, 1 - u / 2].map((f) => (((f - 0.25) % 1) + 1) % 1).sort((a, b) => a - b);
-    for (let k = 0; ; k++) {
-      for (const f of fs) if ((k + f) * P >= after) return (k + f) * P;
-    }
-  }
-
   // ゲージを見て、ねらった値の時刻に止める（止める時刻はレベルに応じてブレる）
   async function stopGaugeAt(stage, value, c, token) {
     if (token !== AI.matchId || AI.stage !== stage) return false;
     const t0 = AI.gaugeT0;
     const react = 250 + Math.random() * 350; // ゲージを見てから止めにいくまでの間
-    const e = (stage === 'power' ? powerTime : spinTime)(value, react) + gauss(c.timeSigma);
+    const e = powerTime(value, react) + gauss(c.timeSigma);
     await wait(t0 + e - performance.now());
     if (token !== AI.matchId || AI.stage !== stage) return false;
     return AI.stopGauge();
   }
 
-  // 消しゴムを後ろへ引っぱる動き（人間のドラッグと同じ線と手が出る）
-  async function pullBack(dir, token) {
+  // 押さえた位置 grab から消しゴムを後ろへ引っぱる動き（人間のドラッグと同じ線と手が出る）
+  async function pullBack(dir, grab, token) {
     const me = AI.erasers[AI.cpuPlayer];
     const steps = 24;
     for (let i = 1; i <= steps; i++) {
       if (token !== AI.matchId) return false;
       const len = 20 + 90 * (i / steps);
       const p = me.position;
-      AI.setDrag({ x: p.x - dir.x * len, y: p.y - dir.y * len });
+      AI.setDrag({ x: p.x + grab.x - dir.x * len, y: p.y + grab.y - dir.y * len }, grab);
       await wait(22);
     }
     await wait(250);
@@ -339,10 +331,11 @@
     // ねらう向きのブレ
     const a = Math.atan2(plan.dir.y, plan.dir.x) + gauss(c.aimSigma);
     const dir = dirOf(a);
-    if (!(await pullBack(dir, token))) return;
-    if (!(await stopGaugeAt('power', plan.power, c, token))) return;
+    // 回転は押さえる位置で決まる（#53）。押さえる位置のブレ
+    const grab = AI.grabFor(plan.dir, clamp(plan.spin + gauss(c.spinSigma), -1, 1));
     if (!plan.zesshou && Math.random() < 0.5) say('shot');
-    await stopGaugeAt('spin', plan.spin, c, token);
+    if (!(await pullBack(dir, grab, token))) return;
+    await stopGaugeAt('power', plan.power, c, token);
   }
 
   // 毎フレーム、CPUの番になったか見る
@@ -356,5 +349,5 @@
   requestAnimationFrame(tick);
 
   // 動作確認用
-  window.keshigomuCPU = { CHARS, decide, score, powerTime, spinTime, gauss, get char() { return char; } };
+  window.keshigomuCPU = { CHARS, decide, score, powerTime, gauss, get char() { return char; } };
 })();
