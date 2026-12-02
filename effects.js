@@ -19,7 +19,7 @@
     FLY: 90,          // 吹き飛んだ相手の消しゴムが、画面手前の窓ガラスに突っこむまで（爆速。気づいたら刺さって割れている）
     STOP: 400,        // 時が止まってから、音と光が消えはじめるまで
     FADE_OUT: 1500,   // 音と光が消えていく長さ
-    BLACK: 600,       // 何もない無音の闇（このあと赤いランプが2つ灯り「消せ！！！」）
+    BLACK: 600,       // 何もない無音の闇（このあと赤いランプが2つ灯り「ゼンブケシマスカ？」）
     PUSH_WAIT: 5000,  // はじいた本人のタップを待つ最長の時間（過ぎたら自動で消しはじめる）
     PUSH_AUTO: 1200,  // CPUや相手の画面で、自動で消しはじめるまで
     ERASE: 1400,      // 大きな消しゴムが闇をゴシゴシ消していく長さ（同じ構図の止まった黒滅が見えてくる）
@@ -90,7 +90,7 @@
     // フォントは最初の黒滅までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
       document.fonts.load(`100px ${ZESSHOU_FONT}`, '黒滅').catch(() => {});
-      document.fonts.load('100px "Dela Gothic One"', '白滅絶消PERFCT!せ！A').catch(() => {});
+      document.fonts.load('100px "Dela Gothic One"', '白滅絶消PERFCT!ゼンブケシマスカ？A').catch(() => {});
     }
 
     // ---- 状態 ----
@@ -782,7 +782,10 @@
     let fLast = 0;
     let fW = 0;
     let fH = 0;
-    let fRays = -1; // 後光（回る虹色の光の帯）を出しはじめた時刻。-1 は出さない
+    let fRays = -1; // サイケな全画面フィーバー（万華鏡の破片・回る光・点滅）を出しはじめた時刻。-1 は出さない
+    let fBursts = []; // 消し終わった瞬間の爆発（中心から外へ飛ぶ光の線）
+    let fVortex = -1; // 虹色の渦の輪が広がりはじめた時刻
+    let psyShards = []; // 万華鏡の破片（画面いっぱいの色の三角）
     const GOLD = ['#fff3b0', '#ffd84a', '#ffb31f', '#ffe98a'];
     const RAINBOW = ['#ff3b6b', '#ff9a3c', '#ffd84a', '#9bff8a', '#6fd3ff', '#c49bff', '#ffffff'];
     function feverSize() {
@@ -819,38 +822,145 @@
         });
       }
     }
+    // サイケな全画面：色が流れる地に、万華鏡の破片と回る白い光、拍ごとの点滅
+    function makePsy() {
+      psyShards = [];
+      const n = Math.round(60 * Math.max(0.5, P.INTENSITY));
+      for (let i = 0; i < n; i++) {
+        psyShards.push({
+          x: Math.random(), y: Math.random(), r: 0.06 + Math.random() * 0.16, a: Math.random() * 6.3,
+          va: (Math.random() * 2 - 1) * 1.6, hue: Math.random() * 360, k: Math.floor(Math.random() * 3),
+        });
+      }
+    }
+    function drawPsy(t) {
+      const cx = fW / 2;
+      const cy = fH * 0.45;
+      const m = Math.max(fW, fH);
+      const h = (t * 160) % 360;
+      fctx.save();
+      fctx.globalAlpha = Math.min(1, t / 0.25) * 0.88;
+      // 地：色相が流れるななめのグラデーション
+      const bg = fctx.createLinearGradient(0, 0, fW, fH);
+      bg.addColorStop(0, `hsl(${h}, 100%, 55%)`);
+      bg.addColorStop(0.35, `hsl(${(h + 300) % 360}, 100%, 50%)`);
+      bg.addColorStop(0.7, `hsl(${(h + 190) % 360}, 100%, 52%)`);
+      bg.addColorStop(1, `hsl(${(h + 110) % 360}, 100%, 55%)`);
+      fctx.fillStyle = bg;
+      fctx.fillRect(0, 0, fW, fH);
+      // 万華鏡の破片：ばらばらに回りながら色が変わる
+      for (const p of psyShards) {
+        const r = p.r * m;
+        const a = p.a + p.va * t;
+        fctx.save();
+        fctx.translate(p.x * fW, p.y * fH);
+        fctx.rotate(a);
+        fctx.globalAlpha = 0.55;
+        fctx.fillStyle = `hsl(${(p.hue + t * 240) % 360}, 100%, ${p.k === 2 ? 70 : 52}%)`;
+        fctx.beginPath();
+        if (p.k === 0) { fctx.moveTo(0, -r); fctx.lineTo(r * 0.9, r * 0.6); fctx.lineTo(-r * 0.9, r * 0.6); }
+        else if (p.k === 1) { fctx.moveTo(0, -r); fctx.lineTo(r * 0.5, 0); fctx.lineTo(0, r); fctx.lineTo(-r * 0.5, 0); }
+        else { fctx.moveTo(-r, -r * 0.2); fctx.lineTo(r, -r * 0.35); fctx.lineTo(r * 0.7, r * 0.3); }
+        fctx.closePath();
+        fctx.fill();
+        fctx.globalAlpha = 0.8;
+        fctx.strokeStyle = '#fff';
+        fctx.lineWidth = 1.5;
+        fctx.stroke();
+        fctx.restore();
+      }
+      // 中心から回る白い光の筋
+      fctx.globalCompositeOperation = 'lighter';
+      const N = 20;
+      for (let i = 0; i < N; i++) {
+        const a0 = t * 0.9 + (i / N) * Math.PI * 2;
+        fctx.globalAlpha = 0.16 + 0.12 * Math.sin(t * 9 + i);
+        fctx.fillStyle = '#fff';
+        fctx.beginPath();
+        fctx.moveTo(cx, cy);
+        fctx.arc(cx, cy, m, a0, a0 + 0.06);
+        fctx.closePath();
+        fctx.fill();
+      }
+      // 中心の白いかがやき
+      const g = fctx.createRadialGradient(cx, cy, 0, cx, cy, m * 0.45);
+      g.addColorStop(0, 'rgba(255,255,255,0.55)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      fctx.globalAlpha = 1;
+      fctx.fillStyle = g;
+      fctx.fillRect(0, 0, fW, fH);
+      // ファンファーレの拍ごとにパッと光る
+      const beat = (t * 1000 % P.FANFARE_STEP) / P.FANFARE_STEP;
+      fctx.globalAlpha = Math.max(0, 0.32 - beat * 0.9) * P.INTENSITY;
+      fctx.fillRect(0, 0, fW, fH);
+      fctx.restore();
+    }
+    // 虹色の渦の輪：回りながら外へ広がって消える
+    function drawVortex(t) {
+      const life = 1.1;
+      if (t > life) { fVortex = -1; return; }
+      const cx = fW / 2;
+      const cy = fH * 0.45;
+      const m = Math.min(fW, fH);
+      const R = m * (0.12 + t * 0.95);
+      const N = 36;
+      fctx.save();
+      fctx.globalAlpha = Math.min(1, (life - t) / 0.4);
+      fctx.lineWidth = m * (0.1 + t * 0.12);
+      for (let i = 0; i < N; i++) {
+        const a0 = -t * 7 + (i / N) * Math.PI * 2;
+        fctx.strokeStyle = `hsl(${(i * 360) / N + t * 400}, 100%, 60%)`;
+        fctx.beginPath();
+        fctx.arc(cx, cy, R, a0, a0 + (Math.PI * 2) / N + 0.02);
+        fctx.stroke();
+      }
+      fctx.restore();
+    }
+    // 爆発：中心から光の線がいっせいに飛び出し、色ガラスの破片が散る
+    function burst(n) {
+      const cx = fW / 2;
+      const cy = fH * 0.45;
+      const lines = [];
+      for (let i = 0; i < Math.round(110 * n); i++) {
+        lines.push({ a: Math.random() * Math.PI * 2, s: 0.6 + Math.random() * 0.8, w: 1.5 + Math.random() * 5, c: Math.random() < 0.6 ? '#ffffff' : RAINBOW[i % RAINBOW.length] });
+      }
+      fBursts.push({ t0: performance.now(), cx, cy, lines });
+      const sp = Math.max(fW, fH);
+      for (let i = 0; i < Math.round(70 * n); i++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = sp * (0.6 + Math.random() * 1.2);
+        fParts.push({ k: 'shard', x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.9 + Math.random() * 0.5, r: 6 + Math.random() * 16, rot: Math.random() * 6, vr: (Math.random() * 2 - 1) * 14, color: `hsl(${Math.random() * 360}, 100%, 62%)` });
+      }
+    }
+    function drawBurst(b, t) {
+      const life = 0.6;
+      if (t > life) return false;
+      const m = Math.hypot(fW, fH) * 0.6;
+      fctx.save();
+      fctx.globalCompositeOperation = 'lighter';
+      fctx.lineCap = 'round';
+      for (const l of b.lines) {
+        const r1 = m * Math.min(1.2, t * 2.6 * l.s);
+        const r0 = r1 * (0.25 + t);
+        fctx.globalAlpha = (1 - t / life) * 0.9;
+        fctx.strokeStyle = l.c;
+        fctx.lineWidth = l.w * (1 - t / life * 0.6);
+        fctx.beginPath();
+        fctx.moveTo(b.cx + Math.cos(l.a) * r0, b.cy + Math.sin(l.a) * r0);
+        fctx.lineTo(b.cx + Math.cos(l.a) * r1, b.cy + Math.sin(l.a) * r1);
+        fctx.stroke();
+      }
+      fctx.restore();
+      return true;
+    }
     function feverStep(now) {
       const dt = Math.min(0.05, (now - fLast) / 1000);
       fLast = now;
       fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       fctx.clearRect(0, 0, fW, fH);
-      if (fRays >= 0) {
-        // 後光：中心から虹色の光の帯がぐるぐる回り、色も流れる。外へ行くほど消える
-        const t = (now - fRays) / 1000;
-        const cx = fW / 2;
-        const cy = fH * 0.45;
-        const R = Math.hypot(fW, fH) * 0.6;
-        const N = 18;
-        fctx.save();
-        fctx.globalAlpha = Math.min(1, t / 0.3);
-        for (let i = 0; i < N; i++) {
-          const a0 = t * 1.6 + (i / N) * Math.PI * 2;
-          fctx.fillStyle = `hsla(${(i * 47 + t * 300) % 360}, 100%, 62%, 0.75)`;
-          fctx.beginPath();
-          fctx.moveTo(cx, cy);
-          fctx.arc(cx, cy, R, a0, a0 + (Math.PI * 2) / N * 0.5);
-          fctx.closePath();
-          fctx.fill();
-        }
-        fctx.globalCompositeOperation = 'destination-in';
-        const g = fctx.createRadialGradient(cx, cy, 0, cx, cy, R);
-        g.addColorStop(0, 'rgba(0,0,0,1)');
-        g.addColorStop(0.35, 'rgba(0,0,0,0.6)');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        fctx.fillStyle = g;
-        fctx.fillRect(0, 0, fW, fH);
-        fctx.restore();
-      }
+      if (fRays >= 0) drawPsy((now - fRays) / 1000);
+      if (fVortex >= 0) drawVortex((now - fVortex) / 1000);
+      fBursts = fBursts.filter((b) => drawBurst(b, (now - b.t0) / 1000));
       fParts = fParts.filter((p) => {
         p.age += dt;
         if (p.age > p.life) return false;
@@ -868,6 +978,25 @@
           fctx.shadowBlur = 10;
           fctx.beginPath();
           fctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          fctx.fill();
+        } else if (p.k === 'shard') {
+          // 爆発で飛び散る色ガラスの破片
+          p.vx *= Math.pow(0.4, dt);
+          p.vy *= Math.pow(0.4, dt);
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.rot += p.vr * dt;
+          fctx.globalAlpha = fade;
+          fctx.translate(p.x, p.y);
+          fctx.rotate(p.rot);
+          fctx.fillStyle = p.color;
+          fctx.shadowColor = p.color;
+          fctx.shadowBlur = 12;
+          fctx.beginPath();
+          fctx.moveTo(0, -p.r);
+          fctx.lineTo(p.r * 0.8, p.r * 0.7);
+          fctx.lineTo(-p.r * 0.6, p.r * 0.5);
+          fctx.closePath();
           fctx.fill();
         } else if (p.k === 'coin') {
           p.vy += fH * 1.6 * dt;
@@ -925,12 +1054,22 @@
         flashT = performance.now();
         addSparks(c.x, c.y, 120, 700, GOLD, 1.2);
         kick();
+        // 画面いっぱいのキャンバスで爆発させる
+        feverSize();
+        if (!fRun) {
+          fRun = true;
+          fLast = performance.now();
+          requestAnimationFrame(feverStep);
+        }
+        burst(n);
       });
       later(P.PROMOTE2, () => {
         shake(24, 0.8);
         flashT = performance.now();
         addSparks(c.x, c.y, 120, 800, RAINBOW, 1.2);
         kick();
+        burst(n * 0.7);
+        fVortex = performance.now();
       });
       later(P.FEVER_AT, () => {
         // 机の上の止まっていた稲妻や暗さを片づけ、カメラも元に戻す
@@ -940,15 +1079,17 @@
         cam.zoomTo = 0;
         cam.zoomSpeed = 3;
         feverSize();
-        fParts = [];
+        makePsy();
         fRays = performance.now();
         fever.className = 'fever lamps';
         fever.hidden = false;
         void fever.offsetWidth;
         fever.classList.add('go', 'kakuhen', 'show');
-        fRun = true;
-        fLast = performance.now();
-        requestAnimationFrame(feverStep);
+        if (!fRun) {
+          fRun = true;
+          fLast = performance.now();
+          requestAnimationFrame(feverStep);
+        }
         thump();
         shake(30, 1);
         coins(Math.round(50 * n));
@@ -972,7 +1113,7 @@
       });
     }
 
-    // ---- 絶消の「窓ガラス」と「消しゴムで消せ！」（#76） ----
+    // ---- 絶消の「窓ガラス」と「ゼンブケシマスカ？」（#76） ----
     // 画面の手前に1枚ガラスがあるつもりで、吹き飛んだ相手の消しゴムがそこへ突っこんでヒビを入れる。
     // 闇は、はじいた本人がタップすると大きな消しゴムがゴシゴシ消していく
     const glassCanvas = document.createElement('canvas');
@@ -988,7 +1129,7 @@
     pushUi.hidden = true;
     pushUi.innerHTML =
       '<span class="lamp left"></span><span class="lamp right"></span><canvas class="push-canvas"></canvas>' +
-      '<div class="push-msg"><span class="push-word">消せ！！！</span><span class="push-tap">TAP!</span></div>';
+      '<div class="push-msg"><span class="push-word">ゼンブケシマスカ？</span><span class="push-tap">TAP!</span></div>';
     const pushCanvas = pushUi.querySelector('.push-canvas');
     const pctx = pushCanvas.getContext('2d');
     document.body.append(glassCanvas, eraseCanvas, pushUi);
@@ -1325,7 +1466,7 @@
       }
     }
 
-    // 赤いランプ2つと「消しゴムで消せ！」。push が true なら本人のタップ（またはキー）を待つ
+    // 赤いランプ2つと「ゼンブケシマスカ？」。push が true なら本人のタップ（またはキー）を待つ
     let pushWait = null;
     function waitPush(push, go) {
       pushUi.hidden = false;
@@ -1369,6 +1510,8 @@
       feverSize();
       fParts = [];
       fRays = -1;
+      fBursts = [];
+      fVortex = -1;
       fever.className = 'fever';
       fever.hidden = false;
       void fever.offsetWidth;
@@ -1457,7 +1600,7 @@
         onDark();
       });
       later(T_PUSH, () => {
-        // 4) 闇に赤いランプが2つ灯り「消しゴムで消せ！」。闇は消せるキャンバスに入れかえる
+        // 4) 闇に赤いランプが2つ灯り「ゼンブケシマスカ？」。闇は消せるキャンバスに入れかえる
         setMaster(1);
         fillDark();
         voidEl.hidden = true;
@@ -1537,6 +1680,9 @@
       pctx.clearRect(0, 0, pushCanvas.width, pushCanvas.height);
       fRun = false;
       fParts = [];
+      fBursts = [];
+      fVortex = -1;
+      fRays = -1;
       fever.hidden = true;
       fever.className = 'fever';
       stage.classList.remove('timestop', 'purging', 'purge-mono', 'purge-color');

@@ -908,6 +908,39 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 .fever-word span.gold { opacity: 1; filter: drop-shadow(0 0 14px rgba(255, 220, 80, .95)) drop-shadow(0 0 40px rgba(255, 60, 120, .85)) drop-shadow(0 8px 0 #000); }
 .fever.show .fever-word span.gold { animation: fever-slam .5s cubic-bezier(.2, 1.7, .4, 1) both, fever-shine 1.4s .5s linear infinite; }
 .fever.show3 .fever-word { animation: fever-pulse .42s ease-in-out infinite alternate; }
+/* サイケな全画面のときは、文字のうしろに斜めの帯を敷いて読みやすくする */
+.fever-word { isolation: isolate; }
+.fever-word::before {
+  content: "";
+  position: absolute;
+  /* 横は文字より少し広く。ただしスマホでは画面からはみ出さない */
+  top: 12%;
+  bottom: 12%;
+  left: max(-14%, calc((100% - 100vw) / 2 + 22px));
+  right: max(-14%, calc((100% - 100vw) / 2 + 22px));
+  z-index: -1;
+  background: linear-gradient(180deg, #2a0048 0%, #7a0030 50%, #2a0048 100%);
+  border: max(3px, .03em) solid #fff;
+  border-radius: .08em;
+  box-shadow: 0 0 0 max(3px, .03em) #ff2a6a, 0 0 40px rgba(255, 255, 255, .8), 0 .06em 0 #000;
+  transform: skewX(-12deg) rotate(-4deg) scaleX(0);
+  opacity: 0;
+}
+.fever.kakuhen.show .fever-word::before { animation: fever-banner .35s .15s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes fever-banner {
+  0% { opacity: 0; transform: skewX(-12deg) rotate(-4deg) scaleX(0); }
+  100% { opacity: .92; transform: skewX(-12deg) rotate(-4deg) scaleX(1); }
+}
+/* 文字が色ずれ（赤と水色にぶれる）しながら叩きつけられ、そのあとも時々ぶれる */
+.fever.kakuhen.show .fever-word span.gold {
+  animation: fever-slam .5s cubic-bezier(.2, 1.7, .4, 1) both, fever-shine 1.4s .5s linear infinite, fever-glitch 1.3s linear infinite;
+}
+@keyframes fever-glitch {
+  0%, 30% { filter: drop-shadow(-.06em 0 0 rgba(0, 240, 255, .9)) drop-shadow(.06em 0 0 rgba(255, 0, 140, .9)) drop-shadow(0 8px 0 #000); translate: .02em 0; }
+  8% { filter: drop-shadow(.05em .02em 0 rgba(0, 240, 255, .9)) drop-shadow(-.05em -.02em 0 rgba(255, 0, 140, .9)) drop-shadow(0 8px 0 #000); translate: -.03em 0; }
+  16% { filter: drop-shadow(-.03em 0 0 rgba(0, 240, 255, .9)) drop-shadow(.03em 0 0 rgba(255, 0, 140, .9)) drop-shadow(0 8px 0 #000); translate: .01em 0; }
+  38%, 100% { filter: drop-shadow(0 0 14px rgba(255, 220, 80, .95)) drop-shadow(0 0 40px rgba(255, 60, 120, .85)) drop-shadow(0 8px 0 #000); translate: 0 0; }
+}
 .fever.show3 .fever-perfect {
   animation: fever-perfect .6s cubic-bezier(.2, 1.8, .4, 1) both, fever-rainbow .8s linear infinite, fever-bob .42s .6s ease-in-out infinite alternate;
   filter: drop-shadow(0 0 10px #fff) drop-shadow(0 0 26px #ff3b6b) drop-shadow(0 5px 0 #000);
@@ -1199,8 +1232,9 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 }
 .push-word {
   font-family: "Dela Gothic One", system-ui, sans-serif;
-  font-size: min(10vw, 4.2rem);
+  font-size: min(8.4vw, 4.2rem);
   line-height: 1.1;
+  letter-spacing: -.02em;
   white-space: nowrap;
   color: #fff;
   -webkit-text-stroke: max(1.5px, .03em) #b00010;
@@ -1252,6 +1286,7 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 @keyframes rainbow-chase-y { to { -webkit-mask-position: 0 var(--dot); mask-position: 0 var(--dot); } }
 @media (prefers-reduced-motion: reduce) {
   .fever.kakuhen .fever-lights { animation-duration: 6s, 6s; }
+  .fever.kakuhen.show .fever-word span.gold { animation: fever-slam .5s both; }
 }
 
 /* スマホ縦持ち（#54）：机を縦向きに描く（main.js が .portrait と縦長の --ar を入れる）。
