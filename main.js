@@ -46,14 +46,14 @@
   // 最初の位置から机のふちまで（横220・縦240）より短くしてあるので、最初の1発では落ちない
   const KNOCK_RANGE = 190;
 
-  // ---- 弱点と必殺「絶消」（#17） ----
+  // ---- 弱点と必殺「白滅」（#17） ----
   const MAX_POWER = 0.97;          // パワーがこれ以上（ゲージが真っ赤）なら「最大」
   const WEAK_SIZE = 0.32;          // 弱点の半径 = WEAK_SIZE × √(幅×奥行き)。小さい消しゴムほど弱点も小さい
   const WEAK_MARGIN = 3;           // 当たり判定のおまけ（ぶつかった点は少しずれることがあるため）
-  const ZESSHOU_FREEZE = 1100;     // 絶消で時間が止まる長さ（ミリ秒）
-  const ZESSHOU_AIR = 0.02;        // 絶消で吹き飛ぶ間の空気抵抗（小さいほど遠くまで飛ぶ）
-  const ZESSHOU_SPEED = 30;        // 絶消で吹き飛ぶ速さ（この速さとAIRなら机の対角線より遠くまで飛ぶ）
-  // 陣取りモードの絶消は「相手を削る」技（#27）。吹き飛びは控えめにし、一撃で落ちない決まりもそのまま効かせる
+  const ZESSHOU_FREEZE = 1100;     // 白滅で時間が止まる長さ（ミリ秒）
+  const ZESSHOU_AIR = 0.02;        // 白滅で吹き飛ぶ間の空気抵抗（小さいほど遠くまで飛ぶ）
+  const ZESSHOU_SPEED = 30;        // 白滅で吹き飛ぶ速さ（この速さとAIRなら机の対角線より遠くまで飛ぶ）
+  // 陣取りモードの白滅は「相手を削る」技（#27）。吹き飛びは控えめにし、一撃で落ちない決まりもそのまま効かせる
   const JIN_ZESSHOU_SPEED = 14;
 
   // 「止まった」とみなす速さ
@@ -71,7 +71,7 @@
 
   // ---- 物理エンジン ----
   const engine = Engine.create();
-  const runner = Runner.create(); // 絶消の「時間停止」では runner.enabled を false にして物理を止める
+  const runner = Runner.create(); // 白滅の「時間停止」では runner.enabled を false にして物理を止める
   engine.gravity.y = 0; // 真上から見ているので重力なし
   engine.gravity.x = 0;
 
@@ -145,7 +145,7 @@
 
   // 弱点：4つの辺の真ん中と4つの角のどれか1か所。位置は消しゴムの中心から見た（回転前の）座標
   // 最初は相手のほうを向いた3か所（正面の辺と正面の2つの角）には出さない。出すと先手がパワー最大で
-  // まっすぐはじくだけで絶消が決まり、1手目で1本が終わってしまうため（#61）。
+  // まっすぐはじくだけで白滅が決まり、1手目で1本が終わってしまうため（#61）。
   // index を渡すとその番号の候補にする（オンライン対戦では部屋をつくった側が 0〜4 を決めて送る）
   const WEAK_START = [
     [1, 2, 3, 5, 7], // プレイヤー1（左にいて右を向く）：右の辺(0)・右の角(4, 6)を除く
@@ -437,9 +437,9 @@
     });
   }
 
-  // ---- 弱点と絶消（#17） ----
+  // ---- 弱点と白滅（#17） ----
   // はじいた消しゴムが相手に最初に当たった瞬間だけ調べる。
-  // パワー最大で、ぶつかった点が相手の弱点の円の中なら絶消
+  // パワー最大で、ぶつかった点が相手の弱点の円の中なら白滅
   Events.on(engine, 'collisionStart', (evt) => {
     if (phase !== 'moving' || !turn) return;
     if (turn.contact) {
@@ -453,7 +453,7 @@
     else jin.onCollision(evt.pairs, turn, erasers);
   });
 
-  // はじいた消しゴムと相手が初めて当たったら st.contact を立て、絶消になる当たり方ならその点を返す
+  // はじいた消しゴムと相手が初めて当たったら st.contact を立て、白滅になる当たり方ならその点を返す
   function firstContact(pairs, st, attacker, target) {
     for (const pair of pairs) {
       const a = pair.bodyA.parent;
@@ -489,7 +489,7 @@
 
   // 時間を止めて演出し、止まった時間が明けた瞬間に相手を吹き飛ばす
   function startZesshou(attacker, target, point) {
-    // 穢れが満タン（開放可能）の相手に絶消を決めると、絶消のかわりに大技「祓滅」になる（#39）
+    // 穢れが満タン（開放可能）の相手に白滅を決めると、白滅のかわりに大技「絶消」になる（#39）
     if (jin.canPurge(target.plugin.player)) {
       startPurge(attacker, target, point);
       return;
@@ -509,7 +509,7 @@
     });
   }
 
-  // ---- 祓滅（#39） ----
+  // ---- 絶消（#39） ----
   // 時が止まり、光も音も消えたあと、机の上の何もかも（落書き・陣地・消しカス・定規）とふたりの穢れが消えている。
   // 相手はそこまで吹き飛ばない（一撃で落ちない決まりも効く）。放った側は反動でかなり小さくなる
   // 相手を机の外のはるか遠くへ消し飛ばす（姿も消す）。オンライン対戦でも同じ位置になるよう乱数は使わない
@@ -574,9 +574,9 @@
 
   // ---- 一撃で落ちないための調整（#18） ----
   // 当てられた側がこのターンに動いた道のりを数え、残りの道のりで止まりきれる速さになるよう
-  // 空気抵抗を強める（勢いよく飛び出して、ふちの手前でぐっと止まる）。絶消のときはかけない
+  // 空気抵抗を強める（勢いよく飛び出して、ふちの手前でぐっと止まる）。白滅のときはかけない
   function limitKnock() {
-    // 黒滅はふつうの上限なしで吹き飛ばす。陣取りの絶消は上限あり（削る技なので）
+    // 黒滅はふつうの上限なしで吹き飛ばす。陣取りの白滅は上限あり（削る技なので）
     if (!turn || turn.liberate || (turn.zesshou && !turn.purge && !isJintori())) return;
     limitKnockOf(erasers[1 - turn.player]);
   }
@@ -627,7 +627,7 @@
         return;
       }
       // 陣取りでは、陣地・消しカス・大きさ・採点の材料もいっしょに送る（#31）
-      netSend('settle', { turnNo, state: snapshot(), jin: jin.active ? jin.exportState() : null }); // 祓滅で小さくなった大きさも、はじき落としでそろえる（#39）
+      netSend('settle', { turnNo, state: snapshot(), jin: jin.active ? jin.exportState() : null }); // 絶消で小さくなった大きさも、はじき落としでそろえる（#39）
     }
     finishTurn();
   });
@@ -740,7 +740,7 @@
     if (mineFell && theirsFell) {
       roundEnd(undefined);
     } else if (theirsFell) {
-      roundEnd(current, turn && turn.purge ? '祓滅！' : turn && turn.zesshou ? '絶消！' : turn && turn.liberate ? '黒滅！' : '場外！', 'out');
+      roundEnd(current, turn && turn.purge ? '絶消！' : turn && turn.zesshou ? '白滅！' : turn && turn.liberate ? '黒滅！' : '場外！', 'out');
     } else if (mineFell) {
       // 自分だけ落ちた（自滅）＝相手の勝ち
       roundEnd(1 - current, '自滅…', 'self');
@@ -812,7 +812,7 @@
 
   // ---- CPUの先読み ----
   // 今の盤面を別の物理世界に写して、「この向き・パワー・回転ではじいたらどうなるか」を最後まで計算する。
-  // 本物の試合と同じ決まり（回転で曲がる・一撃で落ちない・弱点で絶消）を使う。
+  // 本物の試合と同じ決まり（回転で曲がる・一撃で落ちない・弱点で白滅）を使う。
   // CPUはこの結果を見てはじき方を選ぶが、実際にはじくときは人間と同じくゲージを止めて打つ。
   const simEngine = Engine.create();
   simEngine.gravity.x = 0;
@@ -870,7 +870,7 @@
     for (; steps < 900 && still < 10; steps++) {
       curveBySpin(bodies);
       Engine.update(simEngine, 1000 / 60);
-      const purge = st.zesshou && jin.canPurge(1 - player); // 祓滅は相手が消し飛んで勝ち（#46）
+      const purge = st.zesshou && jin.canPurge(1 - player); // 絶消は相手が消し飛んで勝ち（#46）
       if (purge) them.plugin.fallen = true;
       if (st.zesshou && !launched && !purge) {
         launched = true;
@@ -1352,7 +1352,7 @@
     ctx.fillText('パワー', x - 10, y + h / 2);
     ctx.textAlign = 'left';
     ctx.fillText(`${Math.round(power * 100)}%`, x + w + 10, y + h / 2);
-    // 最大のときは、弱点に当てれば絶消になることを知らせる
+    // 最大のときは、弱点に当てれば白滅になることを知らせる
     if (power >= MAX_POWER) {
       ctx.save();
       ctx.globalAlpha = 1;
@@ -1362,7 +1362,7 @@
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(20,0,0,0.85)';
-      const msg = 'MAX！ 相手の光る弱点に当てると「絶消」';
+      const msg = 'MAX！ 相手の光る弱点に当てると「白滅」';
       ctx.strokeText(msg, x + w / 2, GAUGE.powerY - 16);
       ctx.fillStyle = '#ff3b3b';
       ctx.fillText(msg, x + w / 2, GAUGE.powerY - 16);
@@ -1412,8 +1412,8 @@
   const devPanel = document.createElement('div');
   devPanel.className = 'dev-panel';
   devPanel.hidden = true;
-  devPanel.innerHTML = '<button type="button" data-k="z">絶</button><button type="button" data-k="k">黒</button>'
-    + '<button type="button" data-k="f">祓</button><button type="button" data-k="x">×</button>';
+  devPanel.innerHTML = '<button type="button" data-k="z">白</button><button type="button" data-k="k">黒</button>'
+    + '<button type="button" data-k="f">絶</button><button type="button" data-k="x">×</button>';
   const devStage = document.getElementById('stage');
   devStage.append(devPanel);
   function devToggle() {
@@ -1423,7 +1423,7 @@
   function devReady() {
     return phase === 'aim' && !isAutoTurn() && !drag && !shot && !flick;
   }
-  // 相手を机のまん中に置き、その弱点の正面から全力ではじく（必ず絶消になる）
+  // 相手を机のまん中に置き、その弱点の正面から全力ではじく（必ず白滅になる）
   function devZesshou() {
     if (!devReady()) return;
     const a = erasers[current];
@@ -1456,7 +1456,7 @@
     const b = e.target.closest('button');
     if (b) devCommand(b.dataset.k);
   });
-  // パソコン：試合中に「xyzzy」と打つと出し入れ。出ているあいだは 1 絶消・2 黒滅・3 祓滅
+  // パソコン：試合中に「xyzzy」と打つと出し入れ。出ているあいだは 1 白滅・2 黒滅・3 絶消
   window.addEventListener('keydown', (e) => {
     if (devStage.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
     if (DEV.on && ['1', '2', '3'].includes(e.key)) {

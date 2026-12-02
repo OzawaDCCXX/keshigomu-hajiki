@@ -1,7 +1,7 @@
-// 演出（#16 勝利演出、#17 弱点と必殺「絶消」）
+// 演出（#16 勝利演出、#17 弱点と必殺「白滅」）
 // ゲームの判定は main.js が行い、ここは見た目と音だけを受け持つ。
 //   ・弱点の光（3Dの消しゴムに子として付ける）
-//   ・絶消：暗転・黒と赤の稲妻・「絶消」の文字・衝撃波・カメラの寄りと揺れ・音
+//   ・白滅：暗転・黒と赤の稲妻・「白滅」の文字・衝撃波・カメラの寄りと揺れ・音
 //   ・勝利：紙吹雪・光の粒・カメラの寄りと揺れ・「WIN!」の文字・ファンファーレ
 // 2Dの演出は、ステージの一番上に重ねた透明なキャンバス（#fx）とDOMの文字で描く。
 // 音は Web Audio（ブラウザで音を合成するしくみ）で作るので、音声ファイルは使わない。
@@ -11,22 +11,22 @@
 
   const ZESSHOU_FONT = '"Potta One"'; // 筆で書いたような太い和文フォント（Google Fonts）
 
-  // ==== 祓滅の演出の調整つまみ（ミリ秒）。ここの数字を変えるだけで流れの長さ・強さが変わる ====
+  // ==== 絶消の演出の調整つまみ（ミリ秒）。ここの数字を変えるだけで流れの長さ・強さが変わる ====
   // ブラウザのコンソール（開発者ツール）で keshigomuPurge.ERASE = 2000 のように書き換えると、
-  // 次に祓滅を出したときからその場で反映される（再読み込みすると元に戻る）
+  // 次に絶消を出したときからその場で反映される（再読み込みすると元に戻る）
   const PURGE = {
-    FAKE: 900,        // 当たった瞬間は普通の「絶消」に見せる長さ。そのあと異変が起きる
-    FLY: 320,         // 吹き飛んだ相手の消しゴムが、画面手前の窓ガラスに突っこむまで（そこで時が止まる）
+    FAKE: 900,        // 当たった瞬間は普通の「白滅」に見せる長さ。そのあと異変が起きる
+    FLY: 90,          // 吹き飛んだ相手の消しゴムが、画面手前の窓ガラスに突っこむまで（爆速。気づいたら刺さって割れている）
     STOP: 400,        // 時が止まってから、音と光が消えはじめるまで
     FADE_OUT: 1500,   // 音と光が消えていく長さ
-    BLACK: 600,       // 何もない無音の闇（このあと赤いランプが2つ灯り「消しゴムで消せ！」）
+    BLACK: 600,       // 何もない無音の闇（このあと赤いランプが2つ灯り「消せ！！！」）
     PUSH_WAIT: 5000,  // はじいた本人のタップを待つ最長の時間（過ぎたら自動で消しはじめる）
     PUSH_AUTO: 1200,  // CPUや相手の画面で、自動で消しはじめるまで
-    ERASE: 1400,      // 大きな消しゴムが闇をゴシゴシ消していく長さ（同じ構図の止まった絶消が見えてくる）
+    ERASE: 1400,      // 大きな消しゴムが闇をゴシゴシ消していく長さ（同じ構図の止まった白滅が見えてくる）
     HOLD: 450,        // 消し終わり、まわりの電飾が一気に点いてから確変までの「ため」
-    // ここから下は確変（大当たり）開始からの時刻
-    PROMOTE1: 0,      // 窓ガラスが砕け落ち、止まっていた「絶」がその場でひっくり返って金の「祓」に。色も一気に戻る
-    PROMOTE2: 380,    // 「消」→「滅」
+    // ここから下は確変（大当たり）開始からの時刻。闇の中で白滅はもう光る金の絶消に変わっていて、消すと見えてくる
+    PROMOTE1: 0,      // 窓ガラスが砕け落ち、色が一気に戻る
+    PROMOTE2: 380,    // もう一発ドン
     FEVER_AT: 800,    // 画面いっぱいのフィーバー（後光・虹色の電飾・花火・金貨）に切りかわる
     PERFECT_AT: 2450, // 「PERFECT!!」が出る（ファンファーレが駆け上がりきったジャーンに合わせる）
     JACKPOT: 6000,    // 大当たり全体の長さ。終わると先生の花丸とハンコへ
@@ -52,13 +52,13 @@
     const zText = document.createElement('div');
     zText.className = 'zesshou';
     zText.hidden = true;
-    zText.innerHTML = '<span class="zesshou-slash"></span><span class="zesshou-word"><span class="zc">絶</span><span class="zc">消</span></span>';
+    zText.innerHTML = '<span class="zesshou-slash"></span><span class="zesshou-word"><span class="zc">白</span><span class="zc">滅</span></span>';
     const zChars = zText.querySelectorAll('.zc');
-    // 祓滅で金の字に変わった「絶消」を元に戻す
+    // 絶消で金の字に変わった「白滅」を元に戻す
     function resetZText() {
       zText.classList.remove('in', 'out', 'frozen', 'promote');
-      zChars[0].textContent = '絶';
-      zChars[1].textContent = '消';
+      zChars[0].textContent = '白';
+      zChars[1].textContent = '滅';
       zChars.forEach((el) => el.classList.remove('gold', 'flip'));
     }
 
@@ -79,7 +79,7 @@
     libText.hidden = true;
     libText.innerHTML = '<span class="lib-word">黒滅</span><span class="lib-sub">BLACK LIBERATION</span>';
 
-    // 祓滅（#39）：時が止まり、光も音も消えた闇（大当たりの画面は下の「祓滅」のところで作る）
+    // 絶消（#39）：時が止まり、光も音も消えた闇（大当たりの画面は下の「絶消」のところで作る）
     const voidEl = document.createElement('div');
     voidEl.className = 'purge-void';
     voidEl.hidden = true;
@@ -87,10 +87,10 @@
     stage.append(canvas, zText, winText, shaveText, libText);
     document.body.append(voidEl);
 
-    // フォントは最初の絶消までに読み込んでおく（読み込み前だと普通の字で出てしまう）
+    // フォントは最初の白滅までに読み込んでおく（読み込み前だと普通の字で出てしまう）
     if (document.fonts && document.fonts.load) {
-      document.fonts.load(`100px ${ZESSHOU_FONT}`, '絶消').catch(() => {});
-      document.fonts.load('100px "Dela Gothic One"', '黒滅祓PERFCT!消しゴムでせ！A').catch(() => {});
+      document.fonts.load(`100px ${ZESSHOU_FONT}`, '白滅').catch(() => {});
+      document.fonts.load('100px "Dela Gothic One"', '黒滅絶消PERFCT!せ！A').catch(() => {});
     }
 
     // ---- 状態 ----
@@ -210,7 +210,7 @@
 
     // ---- 音（Web Audio） ----
     let audio = null;
-    let master = null; // すべての音をここに通す（祓滅で音をじわじわ消すため）
+    let master = null; // すべての音をここに通す（絶消で音をじわじわ消すため）
     function ac() {
       if (!audio) {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -437,7 +437,7 @@
       ctx.save();
       bolts = bolts.filter((b) => {
         if (b.frozen) {
-          // 祓滅：時が止まった稲妻はそのまま残る
+          // 絶消：時が止まった稲妻はそのまま残る
           if (b.frozenA === undefined) b.frozenA = Math.max(0.3, 1 - Math.max(0, (now - b.t0) / 1000) / b.life);
           drawBolt(b.pts, b.width, b.frozenA);
           b.branches.forEach((br) => drawBolt(br, b.width * 0.6, b.frozenA));
@@ -517,7 +517,7 @@
       requestAnimationFrame(step);
     }
 
-    // ---- 絶消 ----
+    // ---- 白滅 ----
     // at: 当たった点（Matter座標）。freezeMs だけ時間を止める演出をしてから onRelease を呼ぶ
     function zesshou({ at, target, freezeMs, onRelease }) {
       const now = performance.now();
@@ -535,7 +535,7 @@
       shake(10, 0.35);
       soundZesshouHit();
 
-      // 「絶消」の文字
+      // 「白滅」の文字
       zText.hidden = false;
       resetZText();
       void zText.offsetWidth; // アニメーションを最初からやり直す
@@ -677,9 +677,9 @@
       kick();
     }
 
-    // ---- 祓滅（#39・#44・#49） ----
+    // ---- 絶消（#39・#44・#49） ----
     // 当たった瞬間に時が止まり、音と光がゆっくり消えていく → 無音の闇（ここで机の上を消し去る）→
-    // 鼓動とともに音と光がゆっくり戻る → 一瞬の静止 → 大当たりの「フィーバー」で「祓滅」と「PERFECT!!」→
+    // 鼓動とともに音と光がゆっくり戻る → 一瞬の静止 → 大当たりの「フィーバー」で「絶消」と「PERFECT!!」→
     // 文字が引いたら onRelease（先生の大褒め → 時が動き出す）。長さや強さは冒頭の PURGE で調整する
     const P = PURGE;
     let voidAnim = null;
@@ -769,7 +769,7 @@
       '<div class="fever-bg"></div><canvas class="fever-canvas"></canvas>' +
       '<div class="fever-lights top"></div><div class="fever-lights bottom"></div>' +
       '<div class="fever-lights left"></div><div class="fever-lights right"></div>' +
-      '<div class="fever-text"><div class="fever-word"><span class="gold">祓</span><span class="gold">滅</span></div>' +
+      '<div class="fever-text"><div class="fever-word"><span class="gold">絶</span><span class="gold">消</span></div>' +
       '<div class="fever-perfect">PERFECT!!</div></div><div class="fever-flash"></div>';
     document.body.append(fever);
     const fCanvas = fever.querySelector('.fever-canvas');
@@ -909,14 +909,7 @@
       void fever.offsetWidth;
       fever.classList.add('thump');
     }
-    // 確変：止まっていた「絶消」が、その場で1文字ずつひっくり返って金の「祓滅」になり、画面いっぱいのフィーバーへ
-    function flipChar(el, ch) {
-      el.classList.remove('flip');
-      void el.offsetWidth;
-      el.classList.add('flip');
-      later(140, () => { el.textContent = ch; el.classList.add('gold'); });
-      later(320, () => el.classList.remove('flip'));
-    }
+    // 確変：ガラスが砕け落ちて色が戻り、画面いっぱいのフィーバーへ
     function jackpot(done) {
       const n = P.INTENSITY;
       const c = view.project(WIDTH / 2, HEIGHT / 2, 0);
@@ -924,7 +917,6 @@
       zText.classList.add('promote');
       later(P.PROMOTE1, () => {
         shatterGlass();
-        flipChar(zChars[0], '祓');
         soundKakuhen();
         shake(20, 0.8);
         flashT = performance.now();
@@ -932,7 +924,6 @@
         kick();
       });
       later(P.PROMOTE2, () => {
-        flipChar(zChars[1], '滅');
         shake(24, 0.8);
         flashT = performance.now();
         addSparks(c.x, c.y, 120, 800, RAINBOW, 1.2);
@@ -978,7 +969,7 @@
       });
     }
 
-    // ---- 祓滅の「窓ガラス」と「消しゴムで消せ！」（#76） ----
+    // ---- 絶消の「窓ガラス」と「消しゴムで消せ！」（#76） ----
     // 画面の手前に1枚ガラスがあるつもりで、吹き飛んだ相手の消しゴムがそこへ突っこんでヒビを入れる。
     // 闇は、はじいた本人がタップすると大きな消しゴムがゴシゴシ消していく
     const glassCanvas = document.createElement('canvas');
@@ -994,7 +985,7 @@
     pushUi.hidden = true;
     pushUi.innerHTML =
       '<span class="lamp left"></span><span class="lamp right"></span><canvas class="push-canvas"></canvas>' +
-      '<div class="push-msg"><span class="push-word">消しゴムで消せ！</span><span class="push-tap">TAP!</span></div>';
+      '<div class="push-msg"><span class="push-word">消せ！！！</span><span class="push-tap">TAP!</span></div>';
     const pushCanvas = pushUi.querySelector('.push-canvas');
     const pctx = pushCanvas.getContext('2d');
     document.body.append(glassCanvas, eraseCanvas, pushUi);
@@ -1241,7 +1232,11 @@
       const pl = target.plugin;
       const e = {
         type: pl.type, color: (cfg.colors || [])[pl.player] || '#e05a47',
-        from, to: { x: gW * (0.42 + Math.random() * 0.16), y: gH * (0.36 + Math.random() * 0.12) },
+        // 刺さる場所は、まん中の文字（白滅→絶消）にかぶらない右下寄り
+        from, to: (() => {
+          const r = canvas.getBoundingClientRect();
+          return { x: r.left + r.width * (0.7 + Math.random() * 0.08), y: r.top + r.height * (0.68 + Math.random() * 0.08) };
+        })(),
         s0: from.k * (pl.scale || 1), s1: Math.min(gW, gH) / 260, rot0: target.angle, t0: performance.now(), ms,
         onHit: () => {
           glass.cracks = makeCracks({ x: e.x, y: e.y });
@@ -1395,7 +1390,7 @@
       sizeLayers();
       cam.focus = { x: at.x, y: at.y };
       cam.lift = 0;
-      // 0) はじめは、いつもの「絶消」とまったく同じに見せる
+      // 0) はじめは、いつもの「白滅」とまったく同じに見せる
       flashT = now;
       dark = { t0: now, until: now + 600000, fadeOut: 300 };
       addBolts(s.x, s.y, 7, now + 60, 140, 420, 2);
@@ -1447,7 +1442,7 @@
       });
       later(T_DARK, () => {
         // 3) 何もない闇（無音）。そのあいだに机の上を消し去る
-        // 止まった絶消の画面（文字・稲妻・カメラの寄り・ヒビの入ったガラス）はそのまま残し、闇を消すと同じ構図で見えてくる
+        // 止まった白滅の画面（文字・稲妻・カメラの寄り・ヒビの入ったガラス）はそのまま残し、闇を消すと同じ構図で見えてくる
         stage.classList.remove('timestop');
         stage.classList.add('purging', 'purge-mono');
         particles = [];
@@ -1463,6 +1458,12 @@
         setMaster(1);
         fillDark();
         voidEl.hidden = true;
+        // 闇の中で、止まっていた白滅はもう光る金の「絶消」に変わっている（消すと見えてくる）
+        zText.classList.remove('frozen');
+        zText.classList.add('promote');
+        zChars[0].textContent = '絶';
+        zChars[1].textContent = '消';
+        zChars.forEach((el) => el.classList.add('gold'));
         voidEl.style.opacity = '';
         waitPush(push, () => {
           // 5) 大きな消しゴムが闇をゴシゴシ消す。音はうなりと和音が2オクターブ上がっていく
@@ -1483,7 +1484,7 @@
             tone(90, Math.max(0, h - 0.3), 0.3, 'sawtooth', 0.14, 1800);
             noise(Math.max(0, h - 0.28), 0.26, 0.22, 3000, 0.6);
             later(P.HOLD, () => {
-              // 7) 確変！ ガラスが砕け落ち、止まっていた絶消が祓滅にひっくり返り、色が一気に戻って、画面いっぱいのフィーバー
+              // 7) 確変！ ガラスが砕け落ち、止まっていた白滅が絶消にひっくり返り、色が一気に戻って、画面いっぱいのフィーバー
               document.body.style.removeProperty('--purge-body-ms');
               stage.classList.remove('purging', 'purge-mono');
               stage.classList.add('purge-color');

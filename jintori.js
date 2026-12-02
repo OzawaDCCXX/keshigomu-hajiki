@@ -30,7 +30,7 @@
   const LIB_PUSH_R = 280;    // この距離までの相手を吹き飛ばす
   const LIB_PUSH = 22;       // 真横で受けたときの吹き飛ぶ速さ（遠いほど弱い）
   const LIB_FREEZE = 900;    // 放つ前に時間が止まる長さ（ミリ秒）
-  // ---- 陣取りの絶消：相手を削る ----
+  // ---- 陣取りの白滅：相手を削る ----
   const ZESSHOU_SPILL = 0.8; // 吸収していたカスのうち吐き出す割合
   const ZESSHOU_CHIP = 14;   // 本体が削れて出るカスの数
   const ZESSHOU_WEAR = 0.12; // 本体が削れて小さくなる量（倍率）
@@ -445,7 +445,7 @@
       p.air = p.type.frictionAir * (1 + ((p.scale || 1) - 1) * AIR_PER_SCALE) * (1 - p.black * BLACK_SLIDE);
       body.frictionAir = Math.max(body.frictionAir, p.air);
     }
-    // 大きさ＝吸収したカスで大きく、削られた分（wear）だけ小さく、祓滅を放った反動（shrink）でさらに小さく
+    // 大きさ＝吸収したカスで大きく、削られた分（wear）だけ小さく、絶消を放った反動（shrink）でさらに小さく
     function sizeOf(p) {
       return Math.max(0.6, scaleFor(p.kasu || 0) - (p.wear || 0)) * (p.shrink || 1);
     }
@@ -994,8 +994,8 @@
       }
     }
 
-    // 絶消が決まったとき：相手はカスを大量に吐き出す（吸収した分の7割＋本体が削れた分）
-    // 陣取りの絶消は「相手を削る」技：吸収していたカスの大半と、削れた本体のカスを吐き出させ、本体も小さくする
+    // 白滅が決まったとき：相手はカスを大量に吐き出す（吸収した分の7割＋本体が削れた分）
+    // 陣取りの白滅は「相手を削る」技：吸収していたカスの大半と、削れた本体のカスを吐き出させ、本体も小さくする
     function onZesshou(attacker, target) {
       if (!full) return;
       const n = Math.ceil((target.plugin.kasu || 0) * ZESSHOU_SPILL);
@@ -1005,7 +1005,7 @@
       burst(target, n + ZESSHOU_CHIP, away, 7);
     }
 
-    // ---- 祓滅（#39）：穢れが満タンの相手に絶消を決めると発動する一発逆転の大技 ----
+    // ---- 絶消（#39）：穢れが満タンの相手に白滅を決めると発動する一発逆転の大技 ----
     // 机の上の何もかも（落書き・鉛筆のよごれ・陣地・消しカス・定規の柵）と、ふたりの穢れを消し去る。
     // 残るのは机と消しゴムだけ。放った側は反動でかなり小さくなる
     const PURGE_SHRINK = 0.62;
@@ -1029,7 +1029,7 @@
       setFences(false);
       dirty = true;
     }
-    // 消えたふたりの穢れは、祓滅を放った側の得点になる（陣取り。穢れ満タン＝BLACK_FULL マス分）
+    // 消えたふたりの穢れは、絶消を放った側の得点になる（陣取り。穢れ満タン＝BLACK_FULL マス分）
     function purge(attacker, target) {
       const bonus = full ? Math.round((black[0] + black[1]) * BLACK_FULL) : 0;
       wipeWorld();
@@ -1046,7 +1046,7 @@
     }
     let lastBonus = null;
 
-    // ---- 祓滅のあとの先生の大褒め：机いっぱいの花丸と「PERFECT!」のハンコ ----
+    // ---- 絶消のあとの先生の大褒め：机いっぱいの花丸と「PERFECT!」のハンコ ----
     const PERFECT_MS = 3300;
     let perfectAnim = null;
     function perfect(done) {
@@ -1478,7 +1478,7 @@
 
     function importState(st, erasers) {
       if (!active || !st) return;
-      if (st.purged && !purged) wipeWorld(); // 祓滅のあとの机（こちらの画面でまだなら合わせる）
+      if (st.purged && !purged) wipeWorld(); // 絶消のあとの机（こちらの画面でまだなら合わせる）
       // 陣地：こちらの画面と違うマスだけ直す（相手の陣地の色を塗り、まだ落書きが残っていれば消す）
       const val = { n: -1, a: 0, b: 1 };
       let i = 0;
