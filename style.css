@@ -44,7 +44,7 @@ h1 { margin: 0 0 4px; font-size: 1.6rem; }
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 900 / 560;
+  aspect-ratio: var(--ar, 900 / 560);
   border-radius: 12px;
   background: #eadfcb;
 }
@@ -58,7 +58,7 @@ h1 { margin: 0 0 4px; font-size: 1.6rem; }
   left: 0;
   width: 100%;
   height: auto;
-  aspect-ratio: 900 / 560;
+  aspect-ratio: var(--ar, 900 / 560);
   background: transparent;
 }
 
@@ -274,7 +274,7 @@ canvas {
   left: 0;
   width: 100%;
   height: auto;
-  aspect-ratio: 900 / 560;
+  aspect-ratio: var(--ar, 900 / 560);
   background: transparent;
   pointer-events: none;
   z-index: 2;
@@ -620,7 +620,7 @@ canvas {
   left: 0;
   width: 100%;
   height: auto;
-  aspect-ratio: 900 / 560;
+  aspect-ratio: var(--ar, 900 / 560);
   background: transparent;
   pointer-events: none;
   z-index: 3;
@@ -1051,9 +1051,9 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   .jin-left { text-align: center; }
   .jin-meter { width: 44px; }
   .jin-meter { width: 48px; }
-  /* 得点表示が机の下に来るので、ボタンは机の画面（幅×560/900 の高さ）の下の角に置く */
-  .rules-btn { padding: 3px 10px; font-size: .75rem; bottom: auto; top: calc((100vw - 32px) * .6222 - 32px); }
-  .liberate-btn { padding: 6px 14px; font-size: .9rem; right: 8px; bottom: auto; top: calc((100vw - 32px) * .6222 - 44px); }
+  /* 得点表示が机の下に来るので、ボタンは机の画面（--stage-h の高さ。main.js が入れる）の下の角に置く */
+  .rules-btn { padding: 3px 10px; font-size: .75rem; bottom: auto; top: calc(var(--stage-h, (100vw - 32px) * .6222) - 32px); }
+  .liberate-btn { padding: 6px 14px; font-size: .9rem; right: 8px; bottom: auto; top: calc(var(--stage-h, (100vw - 32px) * .6222) - 44px); }
   .rules-overlay { position: fixed; border-radius: 0; z-index: 50; }
 }
 
@@ -1084,10 +1084,10 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   cursor: pointer;
 }
 
-/* スマホ縦などせまい画面の結果表示（#68）：机の画面（幅×560/900 の高さ）の中に収め、
+/* スマホ縦などせまい画面の結果表示（#68）：机の画面（--stage-h の高さ）の中に収め、
    文字を小さくして「WIN!」と名札の下に1〜2行で並べる。ボタンも机の下の得点表示にはみ出さない */
 @media (max-width: 600px) {
-  .result { bottom: auto; height: calc((100vw - 32px) * .6222); gap: 8px; }
+  .result { bottom: auto; height: var(--stage-h, calc((100vw - 32px) * .6222)); gap: 8px; }
   .result.celebrate { padding: 0 8px 4%; }
   .result-text { font-size: 1.05rem; line-height: 1.35; text-align: center; }
   .result-sub { font-size: .75rem; line-height: 1.3; padding: 0 4px; max-width: 100%; }
@@ -1252,3 +1252,11 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 @media (prefers-reduced-motion: reduce) {
   .fever.kakuhen .fever-lights { animation-duration: 6s, 6s; }
 }
+
+/* スマホ縦持ち（#54）：机を縦向きに描く（main.js が .portrait と縦長の --ar を入れる）。
+   見出し・手番と、机の下の得点表示が画面の高さに収まるよう、机の幅をしぼる */
+/* ゲージが机の下のほうに出るので、「ルール」と「黒滅」のボタンは右上に置く */
+.stage.portrait .rules-btn { top: 8px; right: 8px; left: auto; bottom: auto; }
+.stage.portrait .liberate-btn { top: 44px; right: 8px; bottom: auto; }
+.stage.portrait { max-width: min(100%, calc((100vh - 175px) * .7)); max-width: min(100%, calc((100dvh - 175px) * .7)); }
+body:has(.stage.portrait:not([hidden])) { padding-bottom: 6px; }
