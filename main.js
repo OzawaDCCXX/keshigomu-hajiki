@@ -81,8 +81,33 @@
   // オーバーレイのキャンバス。高解像度の画面でもぼやけないよう、実際の画素数を増やす
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = WIDTH * dpr;
-  canvas.height = HEIGHT * dpr;
+  const SCREEN = view.screen; // 画面（重ねるキャンバス）の座標の大きさ。スマホ縦持ちでは縦長になる（#54）
+  view.fitCanvas(canvas, dpr);
+
+  // ---- スマホ縦持ちでは机を縦向きに（#54） ----
+  // 幅のせまい縦長の画面なら、カメラを回して机の長い辺を縦にし、手前に自分（ふたりなら先手）を置く。
+  // 物理（Matter.js）の座標は向きに関係なく同じ。演出のキャンバス（effects.js・jintori.js）は毎フレーム大きさを合わせる
+  const stageEl = document.getElementById('stage');
+  const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
+  let nearPlayer = 0; // 縦向きのとき手前に来るプレイヤー
+  function applyLayout() {
+    const portrait = portraitQuery.matches;
+    view.setLayout(portrait, nearPlayer);
+    view.fitCanvas(canvas, dpr);
+    stageEl.classList.toggle('portrait', portrait);
+    stageEl.style.setProperty('--ar', `${SCREEN.w} / ${SCREEN.h}`);
+    updateStageHeight();
+  }
+  // 机の画面の高さ（CSSで机の下の角にボタンを置くのに使う）
+  function updateStageHeight() {
+    const h = view3dCanvas.getBoundingClientRect().height;
+    if (h > 0) stageEl.style.setProperty('--stage-h', `${h}px`);
+  }
+  if (portraitQuery.addEventListener) portraitQuery.addEventListener('change', applyLayout);
+  else portraitQuery.addListener(applyLayout);
+  window.addEventListener('resize', updateStageHeight);
+  if (window.ResizeObserver) new ResizeObserver(updateStageHeight).observe(view3dCanvas);
+  applyLayout();
 
   // 机は物理の世界には置かない（何ともぶつからず、外枠に壁もない）。見た目は view3d.js が描く
 
@@ -1039,6 +1064,9 @@
   window.addEventListener('keshigomu:start', (evt) => {
     const { picks, cpu } = evt.detail;
     online = evt.detail.online ? { local: evt.detail.online.local } : null;
+    // 縦向きの手前は、オンラインなら自分、ふたりやCPU対戦ならプレイヤー1（先手）
+    nearPlayer = online ? online.local : 0;
+    applyLayout();
     mode = evt.detail.mode === 'jintori' ? 'jintori' : 'classic';
     chosen = picks.map((id) => TYPES.find((t) => t.id === id) || TYPES[0]);
     cpuPlayer = cpu ? 1 : -1;
@@ -1193,7 +1221,7 @@
       const span = 0.6 + Math.abs(spin) * 2.2;
       // 手前側（画面の下側）に、回る向きへ進む弧を描く。少し伸び縮みさせて動きを出す
       const pulse = 0.12 * Math.sin(now / 160);
-      const start = Math.PI / 2 - sign * (span / 2 + pulse);
+      const start = Math.atan2(view.nearDir.z, view.nearDir.x) - sign * (span / 2 + pulse);
       const pts = [];
       for (let i = 0; i <= 24; i++) {
         const a = start + sign * span * (i / 24);
@@ -1217,7 +1245,7 @@
       drawDeskArrow(Vector.sub(tip, Vector.mult(tangent, 2)), Vector.add(tip, Vector.mult(tangent, 6)), color, 6, h);
     }
     // 言葉は消しゴムの奥側（画面の上）に出す
-    const top = view.project(c.x, c.y - r - 14, eraserTop(body));
+    const top = view.project(c.x - view.nearDir.x * (r + 14), c.y - view.nearDir.z * (r + 14), eraserTop(body));
     ctx.save();
     ctx.font = 'bold 20px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -1231,8 +1259,9 @@
   }
 
   function drawOverlay(now) {
+    view.fitCanvas(canvas, dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
     libBtn.hidden = !(canLiberateNow() && !isAutoTurn());
     if (phase !== 'aim' || !erasers.length) return;
     const b = erasers[current];
@@ -1327,10 +1356,13 @@
     return ratio >= 0.97 ? '#ff2a2a' : `hsl(${50 - ratio * 45}, 95%, 55%)`;
   }
 
-  // 机の下の余白に、パワーゲージと回転ゲージを描く
-  const GAUGE = { x: WIDTH / 2 - 180, w: 360, h: 18, powerY: 488, spinY: 516 };
+  // 机の下の余白に、パワーゲージと回転ゲージを描く（画面の下から 72・44 の高さ）
+  const GAUGE = { w: 360, h: 18 };
   function drawGauges(ctx, power, spin) {
-    const { x, w, h } = GAUGE;
+    const { w, h } = GAUGE;
+    const x = SCREEN.w / 2 - w / 2;
+    GAUGE.powerY = SCREEN.h - 72;
+    GAUGE.spinY = SCREEN.h - 44;
     const active = shot.stage;
     ctx.save();
     // 3Dの机の上でも読みやすいよう、ゲージの後ろに板を敷く
