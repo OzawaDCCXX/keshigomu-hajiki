@@ -79,7 +79,11 @@
         <div class="choices"></div>
       </div>
     </div>
-    <button id="start" class="start" type="button">対戦スタート</button>
+    <!-- 対戦スタートは画面の下に固定し、スクロールしなくても押せるようにする（#56） -->
+    <div id="start-bar" class="start-bar">
+      <p id="start-summary" class="start-summary"></p>
+      <button id="start" class="start" type="button">対戦スタート</button>
+    </div>
 
     <!-- オンライン対戦（net.js）。自分の消しゴムを選んでから、部屋をつくるか合言葉で入る -->
     <div id="online-panel" class="online-panel" hidden>
