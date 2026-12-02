@@ -66,6 +66,7 @@
   const turnEl = document.getElementById('turn');
   const resultEl = document.getElementById('result');
   const resultTextEl = document.getElementById('result-text');
+  const resultSubEl = document.getElementById('result-sub');
   const retryBtn = document.getElementById('retry');
 
   // ---- 物理エンジン ----
@@ -735,10 +736,10 @@
     if (mineFell && theirsFell) {
       roundEnd(undefined);
     } else if (theirsFell) {
-      roundEnd(current, turn && turn.purge ? '祓滅！' : turn && turn.zesshou ? '絶消！' : turn && turn.liberate ? '黒滅！' : undefined);
+      roundEnd(current, turn && turn.purge ? '祓滅！' : turn && turn.zesshou ? '絶消！' : turn && turn.liberate ? '黒滅！' : '場外！', 'out');
     } else if (mineFell) {
       // 自分だけ落ちた（自滅）＝相手の勝ち
-      roundEnd(1 - current, '自滅…');
+      roundEnd(1 - current, '自滅…', 'self');
     } else if (isJintori()) {
       // 陣取り：先生の採点を見せてから次の番へ。制限ターンが終わったら消した面積で勝負
       phase = 'grading';
@@ -936,10 +937,16 @@
   };
 
   // 1本の決着。陣取りは1本勝負、はじき落としは3本先取
-  function roundEnd(winner, note) {
+  // fell: 'out'（相手を落とした）・'self'（自滅）。陣取りでは広さより落下が優先なのを書き添える（#72）
+  function roundEnd(winner, note, fell) {
     if (isJintori()) {
-      if (winner === undefined) showResult('引き分け！');
-      else showResult(`${PLAYERS[winner].name}の勝ち！`, winner, note);
+      jin.syncHud();
+      const [a, b] = jin.scores;
+      const area = `広さ ${a.toFixed(1)}% 対 ${b.toFixed(1)}%`;
+      const sub = fell ? `${PLAYERS[1 - winner].name}が机から落ちたので、広さに関係なく決着（${area}）`
+        : winner === undefined ? `両方とも机から落ちたので引き分け（${area}）` : '';
+      if (winner === undefined) showResult('引き分け！', undefined, undefined, sub);
+      else showResult(`${PLAYERS[winner].name}の勝ち！`, winner, note, sub);
       return;
     }
     if (winner !== undefined) {
@@ -962,12 +969,14 @@
     return isJintori() || wins.some((w) => w >= SERIES_WIN);
   }
 
-  function showResult(text, winner, note) {
+  function showResult(text, winner, note, sub) {
     phase = 'over';
     window.dispatchEvent(new CustomEvent('keshigomu:result', { detail: { winner: winner === undefined ? -1 : winner } }));
     drag = null;
     shot = null;
     resultTextEl.textContent = note ? `${note} ${text}` : text;
+    resultSubEl.textContent = sub || '';
+    resultSubEl.hidden = !sub;
     resultTextEl.style.color = winner === undefined ? '#fff' : PLAYERS[winner].color;
     turnEl.textContent = '決着！';
     turnEl.classList.remove('moving');
@@ -993,6 +1002,7 @@
     if (online) {
       if (window.keshigomuNet) window.keshigomuNet.rematch(next);
       resultTextEl.textContent = '相手と始め直しています…';
+      resultSubEl.hidden = true;
       return;
     }
     if (!next) wins = [0, 0];
