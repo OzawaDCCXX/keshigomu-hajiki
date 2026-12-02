@@ -16,6 +16,8 @@
   const turnEl = document.getElementById('turn');
   const startBtn = document.getElementById('start');
   const reselectBtn = document.getElementById('reselect');
+  const startBar = document.getElementById('start-bar');
+  const startSummary = document.getElementById('start-summary');
 
   const picks = ['normal', 'normal'];
   const CHARS = window.CPU_CHARS;
@@ -93,6 +95,34 @@
   CHARS.forEach(addOpponent);
   addOpponent(ONLINE);
 
+  // 前回の選択を覚えておく（#56）。2回目からは開いてすぐ「対戦スタート」を押せる。
+  // オンライン対戦は相手との約束ごとなので覚えず、直前のオフラインの相手を残す。
+  const SAVE_KEY = 'keshigomu:lastSelect';
+  function saveSelection() {
+    try {
+      const prev = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+      const opp = opponent === ONLINE ? prev.opponent : (opponent ? opponent.id : 'two');
+      const p2 = opponent === ONLINE ? prev.picks && prev.picks[1] : picks[1];
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ mode, opponent: opp, picks: [picks[0], p2] }));
+    } catch (e) { /* 保存できない環境（プライベートモード等）では覚えないだけ */ }
+  }
+  function loadSelection() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { saved = null; }
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.mode === 'classic' || saved.mode === 'jintori') mode = saved.mode;
+    if (saved.opponent === 'two') opponent = null;
+    else {
+      const c = CHARS.find((ch) => ch.id === saved.opponent);
+      if (c) opponent = c;
+    }
+    const ids = TYPES.map((t) => t.id);
+    if (Array.isArray(saved.picks)) {
+      saved.picks.forEach((id, i) => { if (i < 2 && ids.includes(id)) picks[i] = id; });
+    }
+  }
+  loadSelection();
+
   function statDots(n) {
     return '●'.repeat(n) + '○'.repeat(3 - n);
   }
@@ -146,7 +176,12 @@
     p2Title.textContent = opponent && !isOnline ? `${opponent.name}（CPU）` : 'プレイヤー2';
     // オンライン対戦：自分の消しゴムだけ選び、「対戦スタート」の代わりに部屋をつくる／合言葉で入る
     p2Picker.hidden = isOnline;
-    startBtn.hidden = isOnline;
+    startBar.hidden = isOnline;
+    // 固定した「対戦スタート」の横に、いま選んでいる内容を短く出す
+    const typeName = (id) => (TYPES.find((t) => t.id === id) || {}).name || '';
+    const modeName = mode === 'jintori' ? '陣取り' : 'はじき落とし';
+    const oppName = opponent ? opponent.name : 'ふたりで';
+    startSummary.textContent = `${modeName}・${oppName}　${typeName(picks[0])} vs ${typeName(picks[1])}`;
     onlinePanel.hidden = !isOnline;
     document.querySelectorAll('.picker').forEach((picker) => {
       const player = Number(picker.dataset.player);
@@ -178,7 +213,7 @@
     window.dispatchEvent(new CustomEvent('keshigomu:start', { detail: detail || { picks: picks.slice(), cpu: opponent, mode } }));
   }
 
-  startBtn.addEventListener('click', () => startMatch());
+  startBtn.addEventListener('click', () => { saveSelection(); startMatch(); });
 
   // net.js が使う窓口
   window.keshigomuSelect = {

@@ -239,6 +239,31 @@ canvas {
 }
 .start:hover { background: #5a4836; }
 
+/* 対戦スタートを画面の下に固定（#56）。選択画面が長くても、スクロールせずに押せる */
+.start-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 16px;
+  margin: 16px -16px 0;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(244, 239, 230, .94);
+  box-shadow: 0 -4px 12px rgba(58, 47, 37, .12);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.start-bar[hidden] { display: none; }
+.start-bar .start { margin: 0; }
+.start-summary { margin: 0; font-size: .9rem; font-weight: bold; color: #7a6a58; }
+@media (max-height: 500px) {
+  .start-bar { margin: 10px -12px 0; padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); }
+  .start-bar .start { padding: 8px 28px; font-size: 1rem; }
+}
+
 /* ---- 演出（effects.js）---- */
 /* 演出用のキャンバス。操作のじゃまをしないよう、クリックは下へ通す */
 .fx-canvas {

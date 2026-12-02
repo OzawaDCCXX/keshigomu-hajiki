@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E7%99%BD%E6%BB%85&amp;display=swap">
   <!-- 「黒滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E9%BB%92%E6%BB%85%E7%B5%B6%E6%B6%88PERFCT%21%E3%81%9B%EF%BC%81A&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="style.css?v=39">
 </head>
 <body>
   <header>
@@ -79,7 +79,11 @@
         <div class="choices"></div>
       </div>
     </div>
-    <button id="start" class="start" type="button">対戦スタート</button>
+    <!-- 対戦スタートは画面の下に固定し、スクロールしなくても押せるようにする（#56） -->
+    <div id="start-bar" class="start-bar">
+      <p id="start-summary" class="start-summary"></p>
+      <button id="start" class="start" type="button">対戦スタート</button>
+    </div>
 
     <!-- オンライン対戦（net.js）。自分の消しゴムを選んでから、部屋をつくるか合言葉で入る -->
     <div id="online-panel" class="online-panel" hidden>
@@ -141,14 +145,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=38"></script>
-  <script src="view3d.js?v=38"></script>
-  <script src="effects.js?v=38"></script>
-  <script src="jintori.js?v=38"></script>
-  <script src="main.js?v=38"></script>
-  <script src="cpu.js?v=38"></script>
-  <script src="select.js?v=38"></script>
+  <script src="erasers.js?v=39"></script>
+  <script src="view3d.js?v=39"></script>
+  <script src="effects.js?v=39"></script>
+  <script src="jintori.js?v=39"></script>
+  <script src="main.js?v=39"></script>
+  <script src="cpu.js?v=39"></script>
+  <script src="select.js?v=39"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=38"></script>
+  <script src="net.js?v=39"></script>
 </body>
 </html>
