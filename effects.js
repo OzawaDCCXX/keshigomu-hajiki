@@ -39,14 +39,14 @@
   window.keshigomuPurge = PURGE;
 
   window.createKeshigomuEffects = function createKeshigomuEffects(cfg) {
-    const { stage, view, WIDTH, HEIGHT } = cfg;
+    const { stage, view, WIDTH, HEIGHT } = cfg; // WIDTH・HEIGHT は机の世界（Matter）の大きさ
+    const SCREEN = view.screen; // 画面（重ねるキャンバス）の大きさ。スマホ縦持ちでは縦長になる（#54）
 
     // ---- 重ねるキャンバスと文字 ----
     const canvas = document.createElement('canvas');
     canvas.className = 'fx-canvas';
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = WIDTH * dpr;
-    canvas.height = HEIGHT * dpr;
+    view.fitCanvas(canvas, dpr);
     const ctx = canvas.getContext('2d');
 
     const zText = document.createElement('div');
@@ -125,7 +125,7 @@
         const near = lookVec.copy(home).sub(target).multiplyScalar(0.42).add(focusVec);
         view.camera.position.lerp(near, cam.zoom);
         // cam.lift だけ奥を見る（注目する物が画面の少し下に来て、上の文字と重ならない）
-        focusVec.z -= cam.lift || 0;
+        focusVec.addScaledVector(view.nearDir, -(cam.lift || 0));
         lookVec.copy(target).lerp(focusVec, cam.zoom);
         view.camera.lookAt(lookVec);
       }
@@ -384,15 +384,18 @@
     function step(now) {
       const dt = Math.min(0.05, (now - lastNow) / 1000);
       lastNow = now;
+      view.fitCanvas(canvas, dpr);
+      const W = SCREEN.w;
+      const H = SCREEN.h;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.clearRect(0, 0, W, H);
 
       // 白い一瞬の光
       if (flashT >= 0) {
         const t = (now - flashT) / 1000;
         if (t < 0.18) {
           ctx.fillStyle = `rgba(255,255,255,${0.9 * (1 - t / 0.18)})`;
-          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+          ctx.fillRect(0, 0, W, H);
         } else flashT = -1;
       }
 
@@ -405,12 +408,12 @@
         else {
           a = Math.max(0, Math.min(1, a));
           ctx.fillStyle = `rgba(5,0,2,${0.72 * a})`;
-          ctx.fillRect(0, 0, WIDTH, HEIGHT);
-          const g = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, HEIGHT * 0.25, WIDTH / 2, HEIGHT / 2, WIDTH * 0.62);
+          ctx.fillRect(0, 0, W, H);
+          const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.max(W, H) * 0.62);
           g.addColorStop(0, 'rgba(120,0,10,0)');
           g.addColorStop(1, `rgba(${dark.tint || '150,0,15'},${0.65 * a})`);
           ctx.fillStyle = g;
-          ctx.fillRect(0, 0, WIDTH, HEIGHT);
+          ctx.fillRect(0, 0, W, H);
         }
       }
 
@@ -467,7 +470,7 @@
           p.y += p.vy * dt;
           p.rot += p.vr * dt;
           p.flip += p.vf * dt;
-          if (p.y > HEIGHT + 30) return false;
+          if (p.y > H + 30) return false;
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate(p.rot);
@@ -577,11 +580,11 @@
       // 勝者から光の粒、左右の下からクラッカーの紙吹雪、上からも降らせる
       addSparks(s.x, s.y, 60, 520, ['#fff7c2', '#ffd23f', '#ffffff', color], 1.4, 60);
       rings.push({ x: s.x, y: s.y, t0: now, life: 0.7, size: 260, color: '#ffe066' });
-      addConfetti(30, HEIGHT - 20, 420, -520, 160, 70);
-      addConfetti(WIDTH - 30, HEIGHT - 20, -420, -520, 160, 70);
+      addConfetti(30, SCREEN.h - 20, 420, -520, 160, 70);
+      addConfetti(SCREEN.w - 30, SCREEN.h - 20, -420, -520, 160, 70);
       for (let i = 0; i < 3; i++) {
         later(500 + i * 600, () => {
-          for (let k = 0; k < 30; k++) addConfetti(Math.random() * WIDTH, -20, 0, 60, 40, 1);
+          for (let k = 0; k < 30; k++) addConfetti(Math.random() * SCREEN.w, -20, 0, 60, 40, 1);
           const q = view.project(p.x, p.y, 10);
           addSparks(q.x + (Math.random() * 2 - 1) * 60, q.y - 20, 18, 300, ['#fff7c2', '#ffd23f', color], 1, 40);
           kick();
@@ -1006,7 +1009,7 @@
     function toScreen(x, y, z = 10) {
       const s = view.project(x, y, z);
       const r = canvas.getBoundingClientRect();
-      return { x: r.left + (s.x / WIDTH) * r.width, y: r.top + (s.y / HEIGHT) * r.height, k: r.width / WIDTH };
+      return { x: r.left + (s.x / SCREEN.w) * r.width, y: r.top + (s.y / SCREEN.h) * r.height, k: r.width / SCREEN.w };
     }
     // 消しゴムを横から見下ろした絵（本体の色・紙のケースなどの模様つき）
     function drawEraser2D(c, x, y, scale, rot, e, alpha = 1) {

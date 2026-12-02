@@ -46,7 +46,8 @@
   }
 
   window.createJintori = function createJintori(cfg) {
-    const { engine, view, fx, stage, WIDTH, HEIGHT, DESK, PLAYERS } = cfg;
+    const { engine, view, fx, stage, WIDTH, HEIGHT, DESK, PLAYERS } = cfg; // WIDTH・HEIGHT は机の世界（Matter）の大きさ
+    const SCREEN = view.screen; // 画面（重ねるキャンバス）の大きさ。スマホ縦持ちでは縦長になる（#54）
     const { Body, Bodies, Composite, Events, Vector } = Matter;
     const LEFT = DESK.x - DESK.w / 2;
     const TOP = DESK.y - DESK.h / 2;
@@ -574,8 +575,7 @@
     const canvas = document.createElement('canvas');
     canvas.className = 'jin-canvas';
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = WIDTH * dpr;
-    canvas.height = HEIGHT * dpr;
+    view.fitCanvas(canvas, dpr);
     const ctx = canvas.getContext('2d');
 
     const hud = document.createElement('div');
@@ -733,8 +733,9 @@
     function ease(t) { return t < 0 ? 0 : t > 1 ? 1 : 1 - Math.pow(1 - t, 3); }
 
     function drawGrading(now) {
+      view.fitCanvas(canvas, dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
       if (!grading) return;
       const g = grading;
       const t = now - g.t0;
@@ -806,21 +807,21 @@
       let alpha = 1;
       if (t < 330) {
         const k = ease(t / 330);
-        const start = { x: WIDTH + 120, y: -60 };
+        const start = { x: SCREEN.w + 120, y: -60 };
         tip = { x: start.x + (g.path[0].x - start.x) * k, y: start.y + (g.path[0].y - start.y) * k };
       } else if (t < 950) {
         tip = g.path[Math.max(0, n - 1)];
       } else {
         const k = ease((t - 1150) / 450);
         const end = g.path[g.path.length - 1];
-        tip = { x: end.x + (WIDTH + 160 - end.x) * k, y: end.y + (-80 - end.y) * k };
+        tip = { x: end.x + (SCREEN.w + 160 - end.x) * k, y: end.y + (-80 - end.y) * k };
         alpha = 1 - Math.max(0, k - 0.6) / 0.4;
       }
       if (t < GRADE_MS) drawTeacherHand(tip.x, tip.y, alpha);
       if (t < GRADE_MS) requestAnimationFrame(drawGrading);
       else {
         grading = null;
-        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
       }
     }
 
@@ -1091,8 +1092,9 @@
     function drawPerfect(now) {
       const g = perfectAnim;
       if (!g) return;
+      view.fitCanvas(canvas, dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
       const t = now - g.t0;
       const fade = t > PERFECT_MS - 300 ? Math.max(0, (PERFECT_MS - t) / 300) : 1;
       // 机いっぱいの花丸（二重になぞる）
@@ -1160,20 +1162,20 @@
       let alpha = 1;
       if (t < 300) {
         const k = ease(t / 300);
-        tip = { x: WIDTH + 120 + (g.path[0].x - WIDTH - 120) * k, y: -60 + (g.path[0].y + 60) * k };
+        tip = { x: SCREEN.w + 120 + (g.path[0].x - SCREEN.w - 120) * k, y: -60 + (g.path[0].y + 60) * k };
       } else if (t < 1150) {
         tip = g.path[Math.max(0, n - 1)];
       } else {
         const k = ease((t - 1250) / 500);
         const end = g.path[g.path.length - 1];
-        tip = { x: end.x + (WIDTH + 160 - end.x) * k, y: end.y + (-80 - end.y) * k };
+        tip = { x: end.x + (SCREEN.w + 160 - end.x) * k, y: end.y + (-80 - end.y) * k };
         alpha = 1 - Math.max(0, k - 0.6) / 0.4;
       }
       if (t < 1900) drawTeacherHand(tip.x, tip.y, alpha);
       if (t < PERFECT_MS) requestAnimationFrame(drawPerfect);
       else {
         perfectAnim = null;
-        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
         shown = [pct(cells[0]), pct(cells[1])];
         updateHud();
         g.done();
@@ -1380,8 +1382,8 @@
       const s = view.project(wx, wy, 0);
       const R = 30 + Math.min(22, (gains[0] + gains[1]) * 5);
       const c = {
-        x: Math.max(R + 40, Math.min(WIDTH - R * 2 - 50, s.x)),
-        y: Math.max(R + 70, Math.min(HEIGHT - R - 70, s.y)),
+        x: Math.max(R + 40, Math.min(SCREEN.w - R * 2 - 50, s.x)),
+        y: Math.max(R + 70, Math.min(SCREEN.h - R - 70, s.y)),
       };
       grading = {
         t0: performance.now(), c, R, path: hanamaruPath(c, R), gains,
