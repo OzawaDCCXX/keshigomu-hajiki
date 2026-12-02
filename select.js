@@ -169,6 +169,9 @@
     selectEl.hidden = true;
     stageEl.hidden = false;
     turnEl.hidden = false;
+    // 選択画面を下までスクロールして「対戦スタート」を押すと、そのままの位置で机が始まり
+    // 手番表示が画面の外に出てしまう（スマホ横向きで目立つ、#55）ので、いちばん上に戻す
+    window.scrollTo(0, 0);
     // オンライン対戦（detail あり）は、部屋をつくった側のあそびかたで遊ぶ（#31）
     const jintori = (detail ? detail.mode : mode) === 'jintori';
     playingMode = jintori ? 'jintori' : 'classic';

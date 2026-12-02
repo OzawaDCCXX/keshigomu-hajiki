@@ -143,8 +143,14 @@
   }
 
   // 弱点：4つの辺の真ん中と4つの角のどれか1か所。位置は消しゴムの中心から見た（回転前の）座標
-  // index（0〜7）を渡すとその場所にする（オンライン対戦では部屋をつくった側が決めて送る）
-  function randomWeak(t, index) {
+  // 最初は相手のほうを向いた3か所（正面の辺と正面の2つの角）には出さない。出すと先手がパワー最大で
+  // まっすぐはじくだけで絶消が決まり、1手目で1本が終わってしまうため（#61）。
+  // index を渡すとその番号の候補にする（オンライン対戦では部屋をつくった側が 0〜4 を決めて送る）
+  const WEAK_START = [
+    [1, 2, 3, 5, 7], // プレイヤー1（左にいて右を向く）：右の辺(0)・右の角(4, 6)を除く
+    [0, 2, 3, 4, 6], // プレイヤー2（右にいて左を向く）：左の辺(1)・左の角(5, 7)を除く
+  ];
+  function randomWeak(t, index, player) {
     const r = WEAK_SIZE * Math.sqrt(t.w * t.h);
     const cx = t.w / 2 - t.chamfer * 0.29; // 角は丸めてあるので、丸みの一番外側を角とみなす
     const cy = t.h / 2 - t.chamfer * 0.29;
@@ -152,7 +158,9 @@
       { x: t.w / 2, y: 0 }, { x: -t.w / 2, y: 0 }, { x: 0, y: t.h / 2 }, { x: 0, y: -t.h / 2 },
       { x: cx, y: cy }, { x: -cx, y: cy }, { x: cx, y: -cy }, { x: -cx, y: -cy },
     ];
-    const s = spots[index !== undefined ? index % spots.length : Math.floor(Math.random() * spots.length)];
+    const allowed = WEAK_START[player];
+    const pick = index !== undefined ? index : Math.floor(Math.random() * allowed.length);
+    const s = spots[allowed[pick % allowed.length]];
     return { x: s.x, y: s.y, r };
   }
 
@@ -170,7 +178,7 @@
     body.plugin.player = i;
     body.plugin.type = t;
     body.plugin.fallen = false;
-    body.plugin.weak = randomWeak(t, weakIndex);
+    body.plugin.weak = randomWeak(t, weakIndex, i);
     body.plugin.weakBase = body.plugin.weak; // 陣取りモードで大きくなったときの元の弱点
     body.plugin.scale = 1;
     body.plugin.kasu = 0;
