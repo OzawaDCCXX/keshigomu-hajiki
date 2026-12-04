@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>消しゴムはじき</title>
   <!-- 「黒滅」の文字に使う筆文字風フォント（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E9%BB%92%E6%BB%85&amp;display=swap">
   <!-- 「白滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E7%99%BD%E6%BB%85%E7%B5%B6%E6%B6%88PERFCT%21%E3%82%BC%E3%83%B3%E3%83%96%E3%82%B1%E3%82%B7%E3%83%9E%E3%82%B9%E3%82%AB%EF%BC%9FA&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=45">
+  <link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
   <header>
@@ -111,6 +111,9 @@
     </div>
   </section>
 
+  <!-- 対戦画面（#85 #87 #88）：上の帯（見出し・手番・CPUのセリフ = header）／机（#stage）／下の帯（得点・穢れ = #hud-band）。
+       机は「残りの高さ」と「画面の幅」の両方に収まる大きさになる（style.css の .play） -->
+  <div id="play" class="play">
   <main id="stage" class="stage" hidden>
     <!-- 3Dの机と消しゴム（Three.js）の上に、入力とゲージ用のキャンバスを重ねる -->
     <canvas id="view3d" aria-hidden="true"></canvas>
@@ -137,6 +140,9 @@
       </div>
     </div>
   </main>
+  <!-- 得点・のこり回数・穢れゲージ（jintori.js がここに入れる） -->
+  <div id="hud-band" class="hud-band"></div>
+  </div>
 
 
 
@@ -145,14 +151,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=45"></script>
-  <script src="view3d.js?v=45"></script>
-  <script src="effects.js?v=45"></script>
-  <script src="jintori.js?v=45"></script>
-  <script src="main.js?v=45"></script>
-  <script src="cpu.js?v=45"></script>
-  <script src="select.js?v=45"></script>
+  <script src="erasers.js?v=46"></script>
+  <script src="view3d.js?v=46"></script>
+  <script src="effects.js?v=46"></script>
+  <script src="jintori.js?v=46"></script>
+  <script src="main.js?v=46"></script>
+  <script src="cpu.js?v=46"></script>
+  <script src="select.js?v=46"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=45"></script>
+  <script src="net.js?v=46"></script>
 </body>
 </html>

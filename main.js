@@ -88,6 +88,8 @@
   // 幅のせまい縦長の画面なら、カメラを回して机の長い辺を縦にし、手前に自分（ふたりなら先手）を置く。
   // 物理（Matter.js）の座標は向きに関係なく同じ。演出のキャンバス（effects.js・jintori.js）は毎フレーム大きさを合わせる
   const stageEl = document.getElementById('stage');
+  const playEl = document.getElementById('play');      // 机と下の帯をまとめた対戦画面
+  const hudBand = document.getElementById('hud-band'); // 机の下の帯（得点・穢れ）
   const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
   let nearPlayer = 0; // 縦向きのとき手前に来るプレイヤー
   function applyLayout() {
@@ -95,19 +97,23 @@
     view.setLayout(portrait, nearPlayer);
     view.fitCanvas(canvas, dpr);
     stageEl.classList.toggle('portrait', portrait);
-    stageEl.style.setProperty('--ar', `${SCREEN.w} / ${SCREEN.h}`);
-    updateStageHeight();
+    // 机の縦横の比。.play（style.css）がこの比と「残りの高さ・画面の幅」から机の大きさを決める（#85）
+    playEl.style.setProperty('--ar', `${SCREEN.w} / ${SCREEN.h}`);
+    playEl.style.setProperty('--ar-n', String(SCREEN.w / SCREEN.h));
+    playEl.classList.toggle('portrait', portrait);
   }
-  // 机の画面の高さ（CSSで机の下の角にボタンを置くのに使う）
-  function updateStageHeight() {
-    const h = view3dCanvas.getBoundingClientRect().height;
-    if (h > 0) stageEl.style.setProperty('--stage-h', `${h}px`);
+  // 机の下の帯（得点・穢れ）の高さ。机はその分だけ縮めて、帯まで1画面に収める（#85）
+  // 横向きの背の低い画面では帯を机の右に置くので、その幅（＋すき間 10px）も渡す
+  function updateHudHeight() {
+    playEl.style.setProperty('--hud-h', `${hudBand.offsetHeight}px`);
+    playEl.style.setProperty('--hud-w', `${hudBand.offsetWidth + 10}px`);
   }
+  if (window.ResizeObserver) new ResizeObserver(updateHudHeight).observe(hudBand);
+  else window.addEventListener('resize', updateHudHeight);
   if (portraitQuery.addEventListener) portraitQuery.addEventListener('change', applyLayout);
   else portraitQuery.addListener(applyLayout);
-  window.addEventListener('resize', updateStageHeight);
-  if (window.ResizeObserver) new ResizeObserver(updateStageHeight).observe(view3dCanvas);
   applyLayout();
+  updateHudHeight();
 
   // 机は物理の世界には置かない（何ともぶつからず、外枠に壁もない）。見た目は view3d.js が描く
 
@@ -998,6 +1004,25 @@
     return isJintori() || wins.some((w) => w >= SERIES_WIN);
   }
 
+  // 結果の文字は1行で机の幅に収める（#87）。長いとき（CPUの名前＋技名＋点数）は文字を小さくする。
+  // それでも小さくなりすぎるときだけ2行にする
+  const RESULT_MIN_PX = 13;
+  function fitResultText() {
+    if (resultEl.hidden) return;
+    const el = resultTextEl;
+    el.style.fontSize = '';
+    el.style.whiteSpace = 'nowrap';
+    const room = resultEl.clientWidth * 0.94;
+    const need = el.scrollWidth;
+    if (room > 0 && need > room) {
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      const fs = Math.floor(base * room / need * 10) / 10;
+      el.style.fontSize = `${Math.max(RESULT_MIN_PX, fs)}px`;
+      if (fs < RESULT_MIN_PX) el.style.whiteSpace = 'normal';
+    }
+  }
+  if (window.ResizeObserver) new ResizeObserver(fitResultText).observe(resultEl);
+
   function showResult(text, winner, note, sub) {
     phase = 'over';
     window.dispatchEvent(new CustomEvent('keshigomu:result', { detail: { winner: winner === undefined ? -1 : winner } }));
@@ -1011,6 +1036,7 @@
     turnEl.classList.remove('moving');
     const show = () => {
       resultEl.hidden = false;
+      fitResultText();
       retryBtn.focus();
     };
     resultEl.classList.toggle('celebrate', winner !== undefined);
@@ -1031,6 +1057,7 @@
     if (online) {
       if (window.keshigomuNet) window.keshigomuNet.rematch(next);
       resultTextEl.textContent = '相手と始め直しています…';
+      fitResultText();
       resultSubEl.hidden = true;
       return;
     }
@@ -1055,6 +1082,7 @@
     resultEl.classList.remove('celebrate');
     retryBtn.hidden = true;
     resultEl.hidden = false;
+    fitResultText();
     turnEl.textContent = '対戦終了';
     turnEl.classList.remove('moving');
   });

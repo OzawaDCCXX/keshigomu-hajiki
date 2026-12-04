@@ -591,7 +591,9 @@
       <span class="jin-black p1"><span class="jin-black-label">穢れ</span><span class="jin-meter"><i></i></span></span>
       <span></span>
       <span class="jin-black p2"><span class="jin-meter"><i></i></span><span class="jin-black-label">穢れ</span></span>`;
-    stage.append(canvas, hud);
+    stage.append(canvas);
+    // 得点表示は机の下の帯に置く（#85）。机の上の落書きや消しゴムを隠さない
+    (document.getElementById('hud-band') || stage).append(hud);
     const hudScores = hud.querySelectorAll('.jin-score b');
     const hudNames = hud.querySelectorAll('.jin-name');
     const hudLeft = hud.querySelector('.jin-left');
