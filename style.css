@@ -1076,18 +1076,31 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   border-radius: 12px;
   background: rgba(0, 0, 0, .55);
 }
+/* 「とじる」はカードの下に固定し、本文だけをスクロールさせる（#90）。
+   どの機種・向きでも、スクロールしなくても「とじる」が見えて押せる */
 .rules-card {
+  display: flex;
+  flex-direction: column;
   max-width: 560px;
   max-height: 100%;
-  overflow: auto;
+  min-height: 0;
+  overflow: hidden;
   padding: 12px 16px;
   border-radius: 12px;
   background: #fff;
   text-align: left;
 }
+.rules-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
 .rules-card button {
+  flex: none;
   display: block;
-  margin: 12px auto 0;
+  margin: 10px auto 0;
   padding: 6px 24px;
   border: none;
   border-radius: 999px;
