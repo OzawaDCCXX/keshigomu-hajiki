@@ -13,7 +13,10 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 16px 24px;
+  /* 画面の切り欠き（ノッチ）やホームバーの下に文字が入らないよう、safe-area の分だけ内側に寄せる */
+  --pad-l: max(16px, env(safe-area-inset-left));
+  --pad-r: max(16px, env(safe-area-inset-right));
+  padding: max(12px, env(safe-area-inset-top)) var(--pad-r) 24px var(--pad-l);
   font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif;
   background: #f4efe6;
   color: var(--ink);
@@ -34,17 +37,50 @@ h1 { margin: 0 0 4px; font-size: 1.6rem; }
 .turn.p2 { background: var(--p2); }
 .turn.moving { opacity: .6; }
 
+/* ---- 対戦画面のレイアウト（#85 #87 #88） ----
+   画面を「上の帯（header：見出し・手番・CPUのセリフ）」「机（#stage）」「下の帯（#hud-band：得点・穢れ）」に分け、
+   対戦中は画面の高さ（100dvh）ちょうどに収める。机は、上の帯をのぞいた残りの高さから下の帯の高さ（--hud-h、main.js が測る）を
+   引いた高さと、画面の幅の両方に収まる大きさになる。機種ごとの数値調整はしない */
+body:has(#stage:not([hidden])) {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.play {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  container-type: size; /* 中の 100cqw / 100cqh が「残りの幅・高さ」になる */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* 机の幅：画面の幅・900px・（残りの高さ − 下の帯）× 机の縦横比 のいちばん小さいもの */
+  --board-w: min(100cqw, 900px, (100cqh - var(--hud-h, 8px)) * var(--ar-n, 1.607));
+}
+.play:has(#stage[hidden]) { display: none; }
+html:has(#stage:not([hidden])) { overflow: hidden; }
+
+
 .stage {
   position: relative;
-  width: 100%;
-  max-width: 900px;
+  flex: none;
+  width: var(--board-w);
+  aspect-ratio: var(--ar, 900 / 560);
+  container-type: size; /* 勝利演出の文字を机の大きさに合わせる（cqw / cqh） */
 }
+.hud-band {
+  flex: none;
+  width: var(--board-w);
+  padding-top: 8px;
+}
+.hud-band:not(:has(> :not([hidden]))) { padding-top: 0; }
 
 #view3d {
   display: block;
   width: 100%;
-  height: auto;
-  aspect-ratio: var(--ar, 900 / 560);
+  height: 100%;
   border-radius: 12px;
   background: #eadfcb;
 }
@@ -57,8 +93,7 @@ h1 { margin: 0 0 4px; font-size: 1.6rem; }
   top: 0;
   left: 0;
   width: 100%;
-  height: auto;
-  aspect-ratio: var(--ar, 900 / 560);
+  height: 100%;
   background: transparent;
 }
 
@@ -249,8 +284,8 @@ canvas {
   align-items: center;
   justify-content: center;
   gap: 4px 16px;
-  margin: 16px -16px 0;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  margin: 16px calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l));
+  padding: 10px var(--pad-r) calc(10px + env(safe-area-inset-bottom)) var(--pad-l);
   background: rgba(244, 239, 230, .94);
   box-shadow: 0 -4px 12px rgba(58, 47, 37, .12);
   -webkit-backdrop-filter: blur(4px);
@@ -260,7 +295,7 @@ canvas {
 .start-bar .start { margin: 0; }
 .start-summary { margin: 0; font-size: .9rem; font-weight: bold; color: #7a6a58; }
 @media (max-height: 500px) {
-  .start-bar { margin: 10px -12px 0; padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); }
+  .start-bar { margin: 10px calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); padding: 6px var(--pad-r) calc(6px + env(safe-area-inset-bottom)) var(--pad-l); }
   .start-bar .start { padding: 8px 28px; font-size: 1rem; }
 }
 
@@ -273,8 +308,7 @@ canvas {
   top: 0;
   left: 0;
   width: 100%;
-  height: auto;
-  aspect-ratio: var(--ar, 900 / 560);
+  height: 100%;
   background: transparent;
   pointer-events: none;
   z-index: 2;
@@ -619,22 +653,19 @@ canvas {
   top: 0;
   left: 0;
   width: 100%;
-  height: auto;
-  aspect-ratio: var(--ar, 900 / 560);
+  height: 100%;
   background: transparent;
   pointer-events: none;
   z-index: 3;
 }
 .jin-hud {
-  position: absolute;
-  left: 50%;
-  top: 4px;
-  transform: translateX(-50%);
+  /* 机の下の帯（#hud-band）に置く（#85） */
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) minmax(100px, 1.2fr) minmax(max-content, 1fr);
   align-items: center;
   gap: 2px 10px;
-  width: min(560px, 94%);
+  width: min(560px, 100%);
+  margin: 0 auto;
   padding: 3px 12px 5px;
   border-radius: 12px;
   background: rgba(255, 250, 240, .9);
@@ -701,7 +732,7 @@ canvas {
 .jin-hud > span:empty { display: none; }
 .jin-black.p1 { grid-row: 2; grid-column: 1; }
 .jin-black.p2 { grid-row: 2; grid-column: 3; }
-.jin-black { display: flex; align-items: center; gap: 6px; font-size: .75rem; font-weight: bold; color: #3a3640; }
+.jin-black { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .75rem; font-weight: bold; color: #3a3640; }
 .jin-black.p2 { justify-content: flex-end; }
 .jin-meter { position: relative; width: 70px; height: 7px; border-radius: 4px; background: #e4dccd; overflow: hidden; }
 .jin-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #8a8794, #1c1b22); }
@@ -1069,10 +1100,7 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 /* スマホなど幅のせまい画面では、得点表示を机の下に出して机を隠さないようにする（#27） */
 @media (max-width: 600px) {
   .jin-hud {
-    position: static;
-    transform: none;
     width: 100%;
-    margin-top: 8px;
     font-size: .8rem;
     box-shadow: none;
   }
@@ -1085,9 +1113,8 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   .jin-left { text-align: center; }
   .jin-meter { width: 44px; }
   .jin-meter { width: 48px; }
-  /* 得点表示が机の下に来るので、ボタンは机の画面（--stage-h の高さ。main.js が入れる）の下の角に置く */
-  .rules-btn { padding: 3px 10px; font-size: .75rem; bottom: auto; top: calc(var(--stage-h, (100vw - 32px) * .6222) - 32px); }
-  .liberate-btn { padding: 6px 14px; font-size: .9rem; right: 8px; bottom: auto; top: calc(var(--stage-h, (100vw - 32px) * .6222) - 44px); }
+  .rules-btn { padding: 3px 10px; font-size: .75rem; left: 8px; bottom: 8px; }
+  .liberate-btn { padding: 6px 14px; font-size: .9rem; right: 8px; bottom: 8px; }
   .rules-overlay { position: fixed; border-radius: 0; z-index: 50; }
 }
 
@@ -1121,7 +1148,7 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 /* スマホ縦などせまい画面の結果表示（#68）：机の画面（--stage-h の高さ）の中に収め、
    文字を小さくして「WIN!」と名札の下に1〜2行で並べる。ボタンも机の下の得点表示にはみ出さない */
 @media (max-width: 600px) {
-  .result { bottom: auto; height: var(--stage-h, calc((100vw - 32px) * .6222)); gap: 8px; }
+  .result { gap: 8px; }
   .result.celebrate { padding: 0 8px 4%; }
   .result-text { font-size: 1.05rem; line-height: 1.35; text-align: center; }
   .result-sub { font-size: .75rem; line-height: 1.3; padding: 0 4px; max-width: 100%; }
@@ -1138,7 +1165,7 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 /* スマホ横向きなど背の低い画面（#55）：見出し・手番・CPUのセリフを1行にまとめ、
    机（とその下のゲージ）が画面の高さに収まるよう机の幅をしぼる */
 @media (orientation: landscape) and (max-height: 500px) {
-  body { padding: 4px 12px 6px; min-height: 0; }
+  body { --pad-l: max(12px, env(safe-area-inset-left)); --pad-r: max(12px, env(safe-area-inset-right)); padding: max(4px, env(safe-area-inset-top)) var(--pad-r) 6px var(--pad-l); min-height: 0; }
   header {
     display: flex;
     align-items: center;
@@ -1154,7 +1181,35 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   .cpu-bubble { padding: 1px 10px; border-radius: 10px; }
   .cpu-name { display: none; }
   .cpu-line { font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .stage { max-width: min(900px, calc((100vh - 50px) * 1.607)); max-width: min(900px, calc((100dvh - 50px) * 1.607)); }
+  /* 横に余裕があるので、得点・穢れの帯は机の右に縦に並べる（机を低くしない） */
+  body:has(#stage:not([hidden])) { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .play {
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
+    --board-w: min(100cqw - var(--hud-w, 0px), 900px, 100cqh * var(--ar-n, 1.607));
+  }
+  .hud-band { width: auto; padding-top: 0; }
+  .jin-hud {
+    grid-template-columns: auto;
+    width: auto;
+    min-width: 112px;
+    gap: 4px;
+    padding: 8px 10px;
+    font-size: .78rem;
+  }
+  .jin-score, .jin-score.p2 { flex-direction: column; align-items: flex-start; gap: 0; justify-content: flex-start; }
+  .jin-score.p1 { grid-row: 1; }
+  .jin-black.p1 { grid-row: 2; grid-column: 1; }
+  .jin-left, .jin-hud.lite .jin-left { grid-row: 3; grid-column: 1; text-align: left; }
+  .jin-bar { grid-row: 4; grid-column: 1; }
+  .jin-score.p2 { grid-row: 5; }
+  .jin-black.p2 { grid-row: 6; grid-column: 1; justify-content: flex-start; flex-direction: row-reverse; }
+  .jin-black.p2 .jin-meter i { left: 0; right: auto; background: linear-gradient(90deg, #8a8794, #1c1b22); }
+  .jin-meter { width: 56px; }
+  /* 縦に並ぶので、どちらの穢れかを色で分ける */
+  .jin-black.p1 .jin-black-label { color: var(--p1); }
+  .jin-black.p2 .jin-black-label { color: var(--p2); }
 }
 
 /* スマホ横など背の低い画面（#72）：結果の文字が長いと2行になって「WIN!」に重なるので小さくする */
@@ -1294,5 +1349,30 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
 /* ゲージが机の下のほうに出るので、「ルール」と「白滅」のボタンは右上に置く */
 .stage.portrait .rules-btn { top: 8px; right: 8px; left: auto; bottom: auto; }
 .stage.portrait .liberate-btn { top: 44px; right: 8px; bottom: auto; }
-.stage.portrait { max-width: min(100%, calc((100vh - 175px) * .7)); max-width: min(100%, calc((100dvh - 175px) * .7)); }
-body:has(.stage.portrait:not([hidden])) { padding-bottom: 6px; }
+
+
+/* 勝利画面（#88）：「WIN!」と名札は机の上のほう、結果の文字とボタンは机の下のほうに置き、
+   文字の大きさを机の幅（cqw）と高さ（cqh）で決める。スマホ横のような背の低い机でも上下が重ならない */
+.win { top: 4cqh; }
+.win-word { font-size: min(15cqw, 24cqh); }
+.win-name { margin-top: min(6px, 1cqh); font-size: clamp(.78rem, min(4.5cqh, 3cqw), 1.6rem); }
+.result.celebrate { padding-bottom: 5cqh; }
+
+/* スマホ縦（幅のせまい画面）：上の帯をつめて机を大きくする。CPUのセリフは2行ぶんの高さに固定し、
+   セリフの長さで上の帯の高さが変わって、試合中に机の大きさが変わらないようにする */
+@media (max-width: 600px) and (orientation: portrait) {
+  body:has(#stage:not([hidden])) { padding-top: max(8px, env(safe-area-inset-top)); }
+  body:has(#stage:not([hidden])) h1 { margin: 0 0 2px; font-size: 1.25rem; }
+  body:has(#stage:not([hidden])) .turn { margin: 0 0 6px; padding: 2px 14px; }
+  .cpu-talk { margin-bottom: 6px; }
+  .cpu-face { width: 42px; height: 42px; }
+  .cpu-bubble { padding: 3px 12px; height: calc(.75rem * 1.2 + 2 * .9rem * 1.3 + 8px); justify-content: center; }
+  .cpu-line {
+    font-size: .9rem;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}
