@@ -28,6 +28,7 @@
   const p2Title = document.getElementById('p2-title');
   const p2Picker = document.querySelector('.picker.p2');
   const onlinePanel = document.getElementById('online-panel');
+  const onlineSummary = document.getElementById('online-summary');
   // ルール説明（#27）：選択画面では選んだあそびかたのルールを出し、試合中は「ルール」ボタンで重ねて出す
   const rulesBodies = document.querySelectorAll('#rules .rules-body');
   const rulesOverlay = document.getElementById('rules-overlay');
@@ -183,6 +184,8 @@
     const oppName = opponent ? opponent.name : 'ふたりで';
     startSummary.textContent = `${modeName}・${oppName}　${typeName(picks[0])} vs ${typeName(picks[1])}`;
     onlinePanel.hidden = !isOnline;
+    // オンラインでは下の帯に、何を選んでいて次に何をするかを出す（#92）
+    onlineSummary.textContent = `オンライン　${modeName}・${typeName(picks[0])}`;
     document.querySelectorAll('.picker').forEach((picker) => {
       const player = Number(picker.dataset.player);
       picker.querySelectorAll('.choice').forEach((btn) => {

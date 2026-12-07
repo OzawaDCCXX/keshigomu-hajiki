@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Potta+One&amp;text=%E9%BB%92%E6%BB%85&amp;display=swap">
   <!-- 「白滅」の文字に使う太いゴシック体（Google Fonts）。使う2文字だけを読み込む -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;text=%E7%99%BD%E6%BB%85%E7%B5%B6%E6%B6%88PERFCT%21%E3%82%BC%E3%83%B3%E3%83%96%E3%82%B1%E3%82%B7%E3%83%9E%E3%82%B9%E3%82%AB%EF%BC%9FA&amp;display=swap">
-  <link rel="stylesheet" href="style.css?v=47">
+  <link rel="stylesheet" href="style.css?v=48">
 </head>
 <body>
   <header>
@@ -85,26 +85,21 @@
       <button id="start" class="start" type="button">対戦スタート</button>
     </div>
 
-    <!-- オンライン対戦（net.js）。自分の消しゴムを選んでから、部屋をつくるか合言葉で入る -->
-    <div id="online-panel" class="online-panel" hidden>
+    <!-- オンライン対戦（net.js）。「対戦スタート」の代わりに画面の下に固定し、
+         スクロールしなくても「部屋をつくる／合言葉で入る」が見えるようにする（#92） -->
+    <div id="online-panel" class="online-panel start-bar" hidden>
+      <p id="online-summary" class="start-summary"></p>
       <div id="online-form" class="online-form">
-        <div class="online-box">
-          <h3>部屋をつくる</h3>
-          <p>4けたの合言葉が出ます。相手に伝えてください。</p>
-          <button id="online-create" class="start" type="button">部屋をつくる</button>
-        </div>
-        <div class="online-box">
-          <h3>合言葉で入る</h3>
-          <p>相手から聞いた4けたの数字を入れてください。</p>
-          <div class="online-join">
-            <input id="online-code" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="1234" aria-label="合言葉（4けたの数字）">
-            <button id="online-join" class="start" type="button">入る</button>
-          </div>
+        <button id="online-create" class="start" type="button">部屋をつくる</button>
+        <span class="online-or">または</span>
+        <div class="online-join">
+          <input id="online-code" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="合言葉" aria-label="合言葉（4けたの数字）">
+          <button id="online-join" class="start" type="button">入る</button>
         </div>
       </div>
       <div id="online-room" class="online-room" hidden>
-        <p>合言葉</p>
-        <p id="online-code-show" class="online-code-show">----</p>
+        <span class="online-room-label">合言葉</span>
+        <span id="online-code-show" class="online-code-show">----</span>
         <button id="online-cancel" type="button">やめる</button>
       </div>
       <p id="online-status" class="online-status" role="status"></p>
@@ -151,14 +146,14 @@
   <!-- 自分のファイルには ?v=番号 を付け、更新時に番号を上げる（古いファイルがブラウザに残り新旧が混ざるのを防ぐ） -->
   <!-- Three.js（ブラウザで3Dを描くライブラリ）。バージョンは固定 -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-  <script src="erasers.js?v=47"></script>
-  <script src="view3d.js?v=47"></script>
-  <script src="effects.js?v=47"></script>
-  <script src="jintori.js?v=47"></script>
-  <script src="main.js?v=47"></script>
-  <script src="cpu.js?v=47"></script>
-  <script src="select.js?v=47"></script>
+  <script src="erasers.js?v=48"></script>
+  <script src="view3d.js?v=48"></script>
+  <script src="effects.js?v=48"></script>
+  <script src="jintori.js?v=48"></script>
+  <script src="main.js?v=48"></script>
+  <script src="cpu.js?v=48"></script>
+  <script src="select.js?v=48"></script>
   <!-- オンライン対戦。通信用の Supabase のライブラリは、オンライン対戦を始めるときだけ読み込む -->
-  <script src="net.js?v=47"></script>
+  <script src="net.js?v=48"></script>
 </body>
 </html>
