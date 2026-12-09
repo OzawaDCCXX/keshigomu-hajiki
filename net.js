@@ -35,6 +35,22 @@
   const statusEl = document.getElementById('online-status');
   const cancelBtn = document.getElementById('online-cancel');
   const formEl = document.getElementById('online-form');
+  const noteEl = document.getElementById('online-note');
+  const MODE_NAMES = { classic: 'はじき落とし', jintori: '陣取り' };
+  const MODE_NOTICE_MS = 3500; // 入った側に、部屋のあそびかたを知らせる時間（#94）
+  const modeEl = document.getElementById('net-mode');
+  let modeNoticeTimer = 0;
+  function showModeNotice(name) {
+    clearTimeout(modeNoticeTimer);
+    modeEl.textContent = '';
+    modeEl.hidden = !name;
+    if (!name) return;
+    // あそびかたの名前は途中で折り返さない（せまい画面で「はじき／落とし」と割れないように）
+    const b = document.createElement('b');
+    b.textContent = name;
+    modeEl.append('相手の部屋のあそびかた：', b);
+    modeNoticeTimer = setTimeout(() => showModeNotice(''), MODE_NOTICE_MS);
+  }
   const bannerEl = document.getElementById('net-status');
 
   const clientId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -209,12 +225,14 @@
     inMatch = false;
     resend = {};
     showBanner('');
+    showModeNotice('');
   }
 
   // ---- 部屋をつくる（ホスト） ----
   async function createRoom() {
     const code = String(1000 + Math.floor(Math.random() * 9000));
     formEl.hidden = true;
+    noteEl.hidden = true; // つくる側は自分のあそびかたなので、入る側向けの注意はいらない
     codeBoxEl.hidden = false;
     codeShowEl.textContent = code;
     setStatus('部屋を用意しています…');
@@ -246,6 +264,7 @@
 
   function resetPanel() {
     formEl.hidden = false;
+    noteEl.hidden = false;
     codeBoxEl.hidden = true;
   }
 
@@ -329,6 +348,13 @@
     setStatus('');
     resetPanel();
     showBanner('');
+    // 入った側（ゲスト）は部屋をつくった側のあそびかたで遊ぶので、最初の1本で何になったかを知らせる（#94）
+    if (local === 1 && !msg.next) {
+      const name = MODE_NAMES[msg.mode] || MODE_NAMES.classic;
+      showModeNotice(name);
+    } else {
+      showModeNotice('');
+    }
     window.keshigomuSelect.startMatch({
       picks: msg.picks,
       cpu: null,

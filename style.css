@@ -597,6 +597,8 @@ canvas {
   .online-code-show { font-size: 1.6rem; }
 }
 .online-status[data-kind="error"] { color: #c0392b; }
+.online-note { flex-basis: 100%; margin: 0; font-size: .78rem; color: #7a6a58; }
+.online-note[hidden] { display: none; }
 
 /* 対戦中の通信の状態（相手を待っている、つなぎ直している など） */
 .net-status {
@@ -615,6 +617,9 @@ canvas {
   white-space: nowrap;
   pointer-events: none;
 }
+/* 通信の状態（上）や「ルール」ボタンとかぶらないよう、机のまん中に出す（#94） */
+.net-mode { top: 50%; transform: translate(-50%, -50%); white-space: normal; max-width: calc(100% - 24px); width: max-content; text-align: center; }
+.net-mode b { white-space: nowrap; }
 
 /* ---- あそびかたの選択（#25） ---- */
 .modes {
