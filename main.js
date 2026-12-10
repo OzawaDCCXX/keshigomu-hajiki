@@ -977,9 +977,10 @@
     if (isJintori()) {
       jin.syncHud();
       const [a, b] = jin.scores;
-      const area = `広さ ${a.toFixed(1)}% 対 ${b.toFixed(1)}%`;
-      const sub = fell ? `${PLAYERS[1 - winner].name}が机から落ちたので、広さに関係なく決着（${area}）`
-        : winner === undefined ? `両方とも机から落ちたので引き分け（${area}）` : '';
+      // 言葉や数字の途中で折れないよう、かたまりごとに分けて渡す（#95）
+      const area = `（広さ ${a.toFixed(1)}% 対 ${b.toFixed(1)}%）`;
+      const sub = fell ? [`${PLAYERS[1 - winner].name}が机から落ちたので、`, '広さに関係なく決着', area]
+        : winner === undefined ? ['両方とも机から落ちたので', '引き分け', area] : null;
       if (winner === undefined) showResult('引き分け！', undefined, undefined, sub);
       else showResult(`${PLAYERS[winner].name}の勝ち！`, winner, note, sub);
       return;
@@ -1029,7 +1030,13 @@
     drag = null;
     shot = null;
     resultTextEl.textContent = note ? `${note} ${text}` : text;
-    resultSubEl.textContent = sub || '';
+    // sub はかたまりの配列。かたまりの中では折らず、折るならかたまりの切れ目で折る（#95）
+    resultSubEl.replaceChildren(...(sub || []).map((chunk) => {
+      const span = document.createElement('span');
+      span.className = 'result-chunk';
+      span.textContent = chunk;
+      return span;
+    }));
     resultSubEl.hidden = !sub;
     resultTextEl.style.color = winner === undefined ? '#fff' : PLAYERS[winner].color;
     turnEl.textContent = '決着！';

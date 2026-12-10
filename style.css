@@ -129,6 +129,8 @@ canvas {
 }
 
 .result-text + .result-sub { margin-top: -8px; }
+/* 説明文のかたまり。1行に収まらないときはかたまりの切れ目で折る（#95） */
+.result-chunk { display: inline-block; }
 /* 陣取りで落下で決着したとき、広さより落下が優先なのを書き添える（#72） */
 .result-sub {
   margin: 0;
