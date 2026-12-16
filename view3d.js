@@ -289,11 +289,20 @@
       scene.add(group);
       // 陣取りモードの黒ずみ（#27）のために、元の色を覚えておく
       const mats = mesh.material;
-      return { body, group, depth, fall: null, mats, baseTop: mats[0].color.clone(), baseSide: mats[1].color.clone(), black: -1 };
+      // 作り直すときに解放するもの（#106）。ここで作ったものだけを持つ
+      const owned = [geo, ...mats, mats[0].map];
+      group.children.forEach((c) => { if (c !== mesh) owned.push(c.geometry, c.material); });
+      return { body, group, depth, fall: null, mats, owned, baseTop: mats[0].color.clone(), baseSide: mats[1].color.clone(), black: -1 };
+    }
+
+    // 試合を作り直すたびに古い消しゴムの形・材質・絵を GPU から解放する（#106）
+    function disposeEraserView(v) {
+      scene.remove(v.group);
+      v.owned.forEach((o) => o && o.dispose());
     }
 
     function setErasers(bodies) {
-      eraserViews.forEach((v) => scene.remove(v.group));
+      eraserViews.forEach(disposeEraserView);
       eraserViews = bodies.map(makeEraserView);
     }
 
