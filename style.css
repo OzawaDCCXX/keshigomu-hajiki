@@ -56,8 +56,9 @@ body:has(#stage:not([hidden])) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* 机の幅：画面の幅・900px・（残りの高さ − 下の帯）× 机の縦横比 のいちばん小さいもの */
-  --board-w: min(100cqw, 900px, (100cqh - var(--hud-h, 8px)) * var(--ar-n, 1.607));
+  /* 机の幅：画面の幅・（残りの高さ − 下の帯）× 机の縦横比 の小さいほう。
+     大きい画面（フルHD など）でも机が画面いっぱいまで大きくなるよう、px の上限は置かない（#103） */
+  --board-w: min(100cqw, (100cqh - var(--hud-h, 8px)) * var(--ar-n, 1.607));
 }
 .play:has(#stage[hidden]) { display: none; }
 html:has(#stage:not([hidden])) { overflow: hidden; }
@@ -1203,7 +1204,7 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
     flex-direction: row;
     justify-content: center;
     gap: 10px;
-    --board-w: min(100cqw - var(--hud-w, 0px), 900px, 100cqh * var(--ar-n, 1.607));
+    --board-w: min(100cqw - var(--hud-w, 0px), 100cqh * var(--ar-n, 1.607));
   }
   .hud-band { width: auto; padding-top: 0; }
   .jin-hud {
