@@ -4,6 +4,8 @@
 //   density      … 密度（大きさ×密度＝重さ。重いほど押し負けにくい）
 //   frictionAir  … 空気抵抗（小さいほどよく滑って遠くまで行く）
 //   restitution  … 跳ね返り（0〜1。大きいほどぶつかったときによく弾む）
+//   glideAir     … （省略可）はじいてから最初に何かに当たるまでの空気抵抗。
+//                  当たった瞬間にふだんの frictionAir に戻る（ジャンボの「届けば重い」、#64）
 //   stats        … 選択画面に出す目安（1〜3）
 
 window.ERASER_TYPES = [
@@ -28,9 +30,10 @@ window.ERASER_TYPES = [
   {
     id: 'jumbo',
     name: 'ジャンボ',
-    desc: '大きく重い。押し負けないがすぐ止まる。',
+    desc: '大きく重い。当たると強いがすぐ止まる。',
     w: 100, h: 52, chamfer: 9,
     density: 0.005, frictionAir: 0.065, restitution: 0.2,
+    glideAir: 0.045, // 0.065 のままだと相手に届く前に失速し、全力でも相手がほぼ動かなかった（#64）
     deco: 'sleeve',
     stats: { weight: 3, slide: 1, bounce: 1 },
   },

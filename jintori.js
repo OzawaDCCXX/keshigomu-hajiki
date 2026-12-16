@@ -446,7 +446,9 @@
       const p = body.plugin;
       p.black = black[p.player];
       p.air = p.type.frictionAir * (1 + ((p.scale || 1) - 1) * AIR_PER_SCALE) * (1 - p.black * BLACK_SLIDE);
-      body.frictionAir = Math.max(body.frictionAir, p.air);
+      // はじかれてまだ何にも当たっていないジャンボは、当たるまでの小さい空気抵抗のまま（#64、main.js の glideAirOf）
+      const floor = p.gliding && p.type.glideAir ? p.air * (p.type.glideAir / p.type.frictionAir) : p.air;
+      body.frictionAir = Math.max(body.frictionAir, floor);
     }
     // 大きさ＝吸収したカスで大きく、削られた分（wear）だけ小さく、絶消を放った反動（shrink）でさらに小さく
     function sizeOf(p) {
