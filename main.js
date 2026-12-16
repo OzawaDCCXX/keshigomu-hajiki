@@ -271,7 +271,7 @@
     if ((phase === 'moving' && turn && turn.liberate) || phase === 'liberate') turnEl.textContent = `${name}：白滅！`;
     else if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
     else if (phase === 'waiting') turnEl.textContent = '相手の画面と位置を合わせています…';
-    else if (phase === 'grading') turnEl.textContent = '先生が採点しています…';
+    else if (phase === 'grading') turnEl.textContent = online ? '先生が採点しています…' : `先生が採点中…（${matchMedia('(hover: none)').matches ? 'タップ' : 'クリック'}で次へ）`;
     else if (isAutoTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
     else if (isAutoTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
     else if (isAutoTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
@@ -279,6 +279,7 @@
     else if (isRemoteTurn()) turnEl.textContent = `${name}の番（待っています…）`;
     else if (shot && shot.stage === 'power') turnEl.textContent = `${name}：タップでパワーを決める`;
     else if (shot && shot.stage === 'spin') turnEl.textContent = `${name}：タップで回転を決める`;
+    else if (drag) turnEl.textContent = `${name}：はなすと強さゲージ`;
     else turnEl.textContent = `${name}の番`;
     turnEl.classList.toggle('p2', current === 1);
     turnEl.classList.toggle('moving', ['moving', 'flick', 'waiting', 'grading', 'liberate'].includes(phase));
@@ -329,6 +330,7 @@
     // 手番のプレイヤーの消しゴム（まわりの輪の中）を押したときだけドラッグ開始
     if (!canGrab(mine, point)) return;
     drag = { pointerId: evt.pointerId, point };
+    updateTurnLabel();
     canvas.setPointerCapture(evt.pointerId);
     canvas.style.cursor = 'grabbing';
     evt.preventDefault();
@@ -359,7 +361,7 @@
     const dir = aimDirection(erasers[current], toWorld(evt));
     drag = null;
     canvas.style.cursor = 'default';
-    if (!ok || !dir) { netSend('aim', null); return; } // ほとんど引いていなければ取り消し
+    if (!ok || !dir) { netSend('aim', null); updateTurnLabel(); return; } // ほとんど引いていなければ取り消し
     shot = { stage: 'power', dir, power: 0, t0: performance.now() };
     netSend('release', { dir });
     updateTurnLabel();
@@ -436,6 +438,22 @@
     netSend('cancel', null);
     updateTurnLabel();
   }
+
+  // 陣取りの先生の採点は、机をタップ・クリック（または Space/Enter）で飛ばせる（#57）。
+  // オンライン対戦は2台の進み方をそろえるため飛ばさない
+  function skipGrading() {
+    if (phase !== 'grading' || online) return false;
+    return jin.skipGrade();
+  }
+  window.addEventListener('pointerdown', (evt) => {
+    if (phase !== 'grading' || evt.button !== 0 || evt.target.closest('button, a, .rules-overlay')) return;
+    if (!evt.target.closest('#stage')) return;
+    if (skipGrading()) evt.preventDefault();
+  });
+  window.addEventListener('keydown', (evt) => {
+    if (phase !== 'grading' || evt.repeat || (evt.key !== ' ' && evt.key !== 'Enter')) return;
+    if (skipGrading()) evt.preventDefault();
+  });
 
   // ゲージはページのどこをタップ・クリックしても止められる（ボタンの上は除く）
   window.addEventListener('pointerdown', (evt) => {
@@ -899,6 +917,7 @@
     b.plugin.scale = sc;
     b.plugin.air = airOf(src);
     b.plugin.weak = src.plugin.weak;
+    b.plugin.player = src.plugin.player;
     b.plugin.fallen = src.plugin.fallen;
     b.plugin.travel = 0;
     b.plugin.lastPos = { x: src.position.x, y: src.position.y };
@@ -920,6 +939,7 @@
     Body.setAngularVelocity(me, spin * MAX_SPIN);
     me.frictionAir = glideAirOf(me);
     me.plugin.gliding = true;
+    jin.simStart(bodies); // 陣取りでは、通った道で消せる広さも数える（#100）
     let still = 0;
     let launched = false;
     let steps = 0;
@@ -935,6 +955,7 @@
         limitKnockOf(them);
       }
       markFallen(bodies);
+      jin.simStep(bodies);
       still = anyMoving(bodies) ? 0 : still + 1;
     }
     simState = null;
@@ -945,6 +966,7 @@
       targetFell: them.plugin.fallen,
       self: { x: me.position.x, y: me.position.y, angle: me.angle },
       target: { x: them.position.x, y: them.position.y, angle: them.angle },
+      area: jin.simArea(), // [プレイヤー1, プレイヤー2] がこの1手で新しく消す広さ（%）。はじき落としでは [0, 0]
       steps,
     };
   }
@@ -965,6 +987,9 @@
     liberate() { return isCpuTurn() && liberate(); },
     LIB_RANGE: 230,
     get phase() { return phase; },
+    get jintori() { return isJintori(); },
+    get shotsLeft() { return jin.shotsLeft; },
+    get areas() { return jin.scores; },
     get stage() { return shot ? shot.stage : null; },
     get gaugeT0() { return shot ? shot.t0 : 0; },
     get erasers() { return erasers; },
@@ -1229,7 +1254,8 @@
   }
 
   // 予想コース：回転の色の点線。机から落ちるなら最後に×印
-  function drawPrediction(body, dir, power, spin) {
+  // label を渡すと、止まる位置の横に言葉を添える（パワーを決めるときの「ここまで」）
+  function drawPrediction(body, dir, power, spin, label) {
     const { pts, off } = predictPath(body, dir, power, spin);
     const color = Math.abs(spin) < SPIN_DEAD ? '#ffffff' : (spin > 0 ? SPIN_COLORS.right : SPIN_COLORS.left);
     ctx.save();
@@ -1262,6 +1288,19 @@
       ctx.arc(end.x, end.y, 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+    // 止まる位置が消しゴムのすぐ近くなら言葉は出さない（消しゴムにかぶるため）
+    const far = Vector.magnitude(Vector.sub(pts[pts.length - 1], body.position)) > grabRadius(body) + 20;
+    if (label && (far || off)) {
+      ctx.font = 'bold 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(40,25,10,0.75)';
+      const text = off ? '落ちる！' : label;
+      ctx.strokeText(text, end.x, end.y - 12);
+      ctx.fillStyle = off ? '#ff6b60' : '#ffffff';
+      ctx.fillText(text, end.x, end.y - 12);
     }
     ctx.restore();
   }
@@ -1356,7 +1395,8 @@
       if (dir) drawDeskArrow(b.position, Vector.add(b.position, Vector.mult(dir, 120)), 'rgba(255,255,255,0.9)', 6);
     }
 
-    // ゲージ操作中：固定した向きの矢印（長さ＝パワー）とゲージ。回転を決めるときは曲がるコースも出す
+    // ゲージ操作中：向きの矢印（長さは一定、色＝パワー）とゲージ。
+    // パワーを決めるときは「今止めたらここまで滑る」まっすぐのコース、回転を決めるときは曲がるコースを出す
     if (shot) {
       const power = shot.stage === 'power' ? powerValue(now) : shot.power;
       const spin = shot.stage === 'spin' ? spinValue(now) : 0;
@@ -1364,8 +1404,9 @@
         drawPrediction(b, shot.dir, power, spin);
         drawSpinMarker(b, spin, now);
       } else {
-        const to = Vector.add(b.position, Vector.mult(shot.dir, 40 + power * 160));
-        drawDeskArrow(b.position, to, powerColor(power), 6 + power * 4);
+        const to = Vector.add(b.position, Vector.mult(shot.dir, 90));
+        drawDeskArrow(b.position, to, powerColor(power), 8);
+        if (power > 0.02) drawPrediction(b, shot.dir, power, 0, 'ここまで');
       }
       drawGauges(ctx, power, spin);
       fx.setWeakBoost(power >= MAX_POWER);
