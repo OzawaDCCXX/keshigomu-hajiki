@@ -56,11 +56,12 @@
   //   pickTop      … 点数の高い上位何手から選ぶか（1 ならいちばん良い手）
   //   zesshouRate  … 弱点をねらえるとき「黒滅」をしかける確率
   //   libRate      … はじき落としで穢れが満タンのとき、相手が遠くても「白滅」で穢れを出しきる確率（毎ターン。#98）
+  //   areaWeight   … 陣取りで、自分が消せる広さ1%を何点とみるか（#100。0 なら広さを考えない）
   const CHARS = [
     {
       id: 'shoko', level: 1, name: 'しょうこちゃん', eraser: 'bouncy',
       desc: '小学2年生。元気いっぱいだけど、ねらいはけっこう大ざっぱ。',
-      aimSigma: 6 * DEG, timeSigma: 110, search: false, pickTop: 1, zesshouRate: 0, libRate: 0.5,
+      aimSigma: 6 * DEG, timeSigma: 110, search: false, pickTop: 1, zesshouRate: 0, libRate: 0.5, areaWeight: 30,
       lines: {
         start: ['ひゅーひょいだよ'],
         think: ['ひゅーひょいだよ'],
@@ -73,7 +74,7 @@
     {
       id: 'suguru', level: 2, name: 'すぐるくん', eraser: 'normal',
       desc: '小学4年生。負けずぎらいのスポーツ少年。机のふちに追いこむのがうまい。',
-      aimSigma: 2.2 * DEG, timeSigma: 40, search: true, pickTop: 3, zesshouRate: 0.3, libRate: 0.9,
+      aimSigma: 2.2 * DEG, timeSigma: 40, search: true, pickTop: 3, zesshouRate: 0.3, libRate: 0.9, areaWeight: 45,
       lines: {
         start: ['この戦いには意味がある意義もね'],
         think: ['この戦いには意味がある意義もね'],
@@ -87,7 +88,7 @@
     {
       id: 'satoru', level: 3, name: 'さとるくん', eraser: 'jumbo',
       desc: '小学6年生。消しゴムはじき研究家。弱点をねらう「黒滅」が得意。',
-      aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85, libRate: 1,
+      aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85, libRate: 1, areaWeight: 60,
       lines: {
         start: ['僕最強だから'],
         think: ['なんでそんなに弱いのか意味わからん'],
@@ -158,7 +159,9 @@
 
   // ---- 先読みではじき方を決める ----
   // 結果の点数（CPUから見て）。相手が落ちれば大きな点、自分が落ちれば大きな減点
-  function score(o) {
+  // 陣取りでは、自分が新しく消す広さを足し、相手の消しゴムを滑らせて相手に消させた広さを引く（#100）。
+  //   area … [自分のプレイヤー番号, 1%あたりの点]
+  function score(o, area) {
     if (o.selfFell && o.targetFell) return -400;
     if (o.selfFell) return -1000;
     if (o.targetFell) return 1000 + (o.zesshou ? 100 : 0);
@@ -167,7 +170,22 @@
     let s = 240 - Math.min(te, 240);          // 相手が机のふちに近いほどよい
     if (se < 120) s -= (120 - se) * 2.5;      // 自分がふちに近いと、次に落とされやすい
     if (o.contact) s += 20;
+    if (area && o.area) {
+      const [me, w] = area;
+      s += w * (o.area[me] - o.area[1 - me] * 0.7);
+    }
     return s;
+  }
+
+  // 陣取りで広さを考えるときの [自分, 1%あたりの点]。はじき落としなら null
+  function areaOf(c, me) {
+    if (!AI.jintori || !c.areaWeight) return null;
+    // 残り少ないのに広さで大きく負けているときは、広さより落とすことをねらう
+    const [a0, a1] = AI.areas;
+    const behind = (me ? a0 - a1 : a1 - a0);
+    const mineLeft = Math.ceil(AI.shotsLeft / 2);
+    if (mineLeft <= 1 && behind > 8) return [me, c.areaWeight * 0.3];
+    return [me, c.areaWeight];
   }
 
   // 重い計算で画面が止まらないよう、少しずつ区切って計算する
@@ -221,14 +239,30 @@
     const span = lv3 ? 27 : 24;
     const powers = lv3 ? [0.45, 0.6, 0.75, 0.88] : [0.5, 0.7, 0.88];
     const spins = lv3 ? [0, -0.4, 0.4] : [0, -0.4, 0.4];
+    const area = areaOf(c, me);
     const list = [];
     for (const spin of spins) {
       for (const power of powers) {
         for (let k = -span; k <= span; k += step) list.push({ a: base + k * DEG, power, spin });
       }
     }
+    // 陣取り：相手のほうだけでなく、まわりじゅうの落書きの残っている所もさがす（#100）
+    if (area) {
+      const n = lv3 ? 24 : 18;
+      const off = Math.random() * (360 / n);
+      for (const spin of [0, -0.4, 0.4]) {
+        for (const power of [0.6, 0.85]) {
+          for (let i = 0; i < n; i++) {
+            const k = off + (i * 360) / n;
+            const rel = ((k + 180) % 360) - 180;
+            if (Math.abs(rel) <= span) continue; // 相手のほうは上でさがしている
+            list.push({ a: base + k * DEG, power, spin });
+          }
+        }
+      }
+    }
     const ok = await evaluate(list, (cand) => {
-      cand.score = score(AI.simulate(me, dirOf(cand.a), cand.power, cand.spin));
+      cand.score = score(AI.simulate(me, dirOf(cand.a), cand.power, cand.spin), area);
     }, token);
     if (!ok) return null;
     list.sort((x, y) => y.score - x.score);
@@ -241,7 +275,7 @@
         const tries = [[-1.2, 0], [1.2, 0], [0, -0.05], [0, 0.05]];
         let sum = cand.score;
         tries.forEach(([da, dp]) => {
-          sum += score(AI.simulate(me, dirOf(cand.a + da * DEG), clamp(cand.power + dp, 0, 0.96), cand.spin));
+          sum += score(AI.simulate(me, dirOf(cand.a + da * DEG), clamp(cand.power + dp, 0, 0.96), cand.spin), area);
         });
         cand.robust = sum / (tries.length + 1);
       }, token);
@@ -254,11 +288,35 @@
     return { dir: dirOf(chosen.a), power: chosen.power, spin: chosen.spin, zesshou: false };
   }
 
+  // レベル1の陣取り：8方向＋相手のほうを、ひとつの強さだけ試して、よさそうな上位3つから選ぶ
+  async function findRough(c, me, base, token) {
+    const area = areaOf(c, me);
+    const power = 0.4 + Math.random() * 0.3;
+    const off = Math.random() * 45;
+    const list = [{ a: base, power, spin: 0 }];
+    for (let i = 0; i < 8; i++) list.push({ a: base + (off + i * 45) * DEG, power, spin: 0 });
+    const ok = await evaluate(list, (cand) => {
+      cand.score = score(AI.simulate(me, dirOf(cand.a), cand.power, cand.spin), area);
+      // ゲージを止めるのが遅れて強くなっても落ちないか（しょうこちゃんはゲージのブレが大きい）
+      const strong = AI.simulate(me, dirOf(cand.a), clamp(cand.power + 0.2, 0, 0.96), cand.spin);
+      if (strong.selfFell) cand.score -= 600;
+    }, token);
+    if (!ok) return null;
+    list.sort((x, y) => y.score - x.score);
+    const safe = list.filter((x) => x.score > -500);
+    const chosen = pick((safe.length ? safe : list).slice(0, 3));
+    return { dir: dirOf(chosen.a), power: chosen.power, spin: chosen.spin, zesshou: false };
+  }
+
   async function decide(c, token, me = AI.cpuPlayer) {
     const mine = AI.erasers[me].position;
     const theirs = AI.erasers[1 - me].position;
     const base = Math.atan2(theirs.y - mine.y, theirs.x - mine.x);
 
+    // レベル1・陣取り：まわりを何か所か見て、落書きの多そうなほうへ大ざっぱに（#100）
+    if (!c.search && AI.jintori && c.areaWeight) {
+      return findRough(c, me, base, token);
+    }
     // レベル1：相手に向かってだいたいの強さで。回転はたまに気まぐれでかける
     if (!c.search) {
       const spin = Math.random() < 0.3 ? (Math.random() < 0.5 ? -0.35 : 0.35) : 0;
