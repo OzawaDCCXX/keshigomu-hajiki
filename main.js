@@ -996,7 +996,7 @@
       retryBtn.textContent = 'もう一度';
       showResult(`${PLAYERS[champ].name}の勝ち！（${score}）`, champ, note);
     } else {
-      retryBtn.textContent = '次の本へ';
+      retryBtn.textContent = `次の勝負へ（${round + 1}本目）`;
       if (winner === undefined) showResult(`引き分け（${score}）`);
       else showResult(`${PLAYERS[winner].name}が1本！（${score}）`, winner, note);
     }
