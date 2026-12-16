@@ -133,8 +133,11 @@
   let online = null;     // オンライン対戦（#23）のとき { local: 自分が受け持つプレイヤー }。それ以外は null
   let turnNo = 0;        // はじいた回数（オンライン対戦で、打ち終わりの位置合わせを取り違えないように使う）
   let pendingSettle = null; // 相手から先に届いた打ち終わりの位置 { turnNo, state }
-  // はじき落としは3本先取（#33）。穢れは次の本へ引き継ぐ
+  // はじき落としは3本先取（#33）。穢れは半分にして次の本へ引き継ぐ（#71）
   const SERIES_WIN = 3;
+  // 次の本へ引き継ぐ穢れの割合（#71）。そのまま引き継ぐと2本目以降は始まってすぐ満タンのことが多く、
+  // 白滅や絶消で序盤に決着してしまうため半分にする（満タンでも半分から始まる）
+  const CARRY_BLACK = 0.5;
   let wins = [0, 0];
   let round = 1; // 3本先取の何本目か（落書きの文字が大人っぽくなる #36）
   let lastLoser = 0;
@@ -237,7 +240,7 @@
 
   // opts = { weak: [弱点の場所, 弱点の場所], first: 先手 }（オンライン対戦のとき。ふだんは省略）
   function resetGame(opts = {}) {
-    const carried = opts.keepBlack ? jin.black.slice() : null; // 3本先取の続きなら穢れを引き継ぐ
+    const carried = opts.keepBlack ? jin.black.map((v) => v * CARRY_BLACK) : null; // 3本先取の続きなら穢れを半分引き継ぐ（#71）
     erasers.forEach((b) => Composite.remove(engine.world, b));
     fx.clear();
     fx.clearWeak();
@@ -1109,7 +1112,7 @@
 
   retryBtn.addEventListener('click', () => {
     // オンライン対戦では相手といっしょに始め直す（net.js が弱点と先手を決めて keshigomu:start を出す）
-    // 3本先取の途中なら次の本へ（穢れは引き継ぐ）。決着していたら0-0から始め直す
+    // 3本先取の途中なら次の本へ（穢れは半分引き継ぐ）。決着していたら0-0から始め直す
     const next = !seriesOver();
     if (online) {
       if (window.keshigomuNet) window.keshigomuNet.rematch(next);

@@ -55,12 +55,13 @@
   //   search       … はじき方を先読みで比べるか（false なら相手に向かってまっすぐ）
   //   pickTop      … 点数の高い上位何手から選ぶか（1 ならいちばん良い手）
   //   zesshouRate  … 弱点をねらえるとき「黒滅」をしかける確率
+  //   libRate      … はじき落としで穢れが満タンのとき、相手が遠くても「白滅」で穢れを出しきる確率（毎ターン。#98）
   //   areaWeight   … 陣取りで、自分が消せる広さ1%を何点とみるか（#100。0 なら広さを考えない）
   const CHARS = [
     {
       id: 'shoko', level: 1, name: 'しょうこちゃん', eraser: 'bouncy',
       desc: '小学2年生。元気いっぱいだけど、ねらいはけっこう大ざっぱ。',
-      aimSigma: 6 * DEG, timeSigma: 110, search: false, pickTop: 1, zesshouRate: 0, areaWeight: 30,
+      aimSigma: 6 * DEG, timeSigma: 110, search: false, pickTop: 1, zesshouRate: 0, libRate: 0.5, areaWeight: 30,
       lines: {
         start: ['ひゅーひょいだよ'],
         think: ['ひゅーひょいだよ'],
@@ -73,7 +74,7 @@
     {
       id: 'suguru', level: 2, name: 'すぐるくん', eraser: 'normal',
       desc: '小学4年生。負けずぎらいのスポーツ少年。机のふちに追いこむのがうまい。',
-      aimSigma: 2.2 * DEG, timeSigma: 40, search: true, pickTop: 3, zesshouRate: 0.3, areaWeight: 45,
+      aimSigma: 2.2 * DEG, timeSigma: 40, search: true, pickTop: 3, zesshouRate: 0.3, libRate: 0.9, areaWeight: 45,
       lines: {
         start: ['この戦いには意味がある意義もね'],
         think: ['この戦いには意味がある意義もね'],
@@ -87,7 +88,7 @@
     {
       id: 'satoru', level: 3, name: 'さとるくん', eraser: 'jumbo',
       desc: '小学6年生。消しゴムはじき研究家。弱点をねらう「黒滅」が得意。',
-      aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85, areaWeight: 60,
+      aimSigma: 0.7 * DEG, timeSigma: 13, search: true, pickTop: 1, zesshouRate: 0.85, libRate: 1, areaWeight: 60,
       lines: {
         start: ['僕最強だから'],
         think: ['なんでそんなに弱いのか意味わからん'],
@@ -377,11 +378,14 @@
     if (Math.random() < 0.6) say('think');
     const t0 = performance.now();
     await wait(300); // 「考え中」の表示を先に見せる
-    // 陣取りモードで真っ黒なら、相手が近いときは白滅を放つ（#27）
+    // 真っ黒なら、相手が近いときは白滅を放つ（#27）。
+    // はじき落としでは満タンのままだと相手の黒滅が絶消（一撃で1本）になるので、遠くても白滅で穢れを出しきる（#98）。
+    // しょうこちゃんはときどき使い忘れる（libRate）
     if (AI.canLiberate) {
       const me = AI.erasers[AI.cpuPlayer].position;
       const them = AI.erasers[1 - AI.cpuPlayer].position;
-      if (Math.hypot(me.x - them.x, me.y - them.y) < AI.LIB_RANGE) {
+      const near = Math.hypot(me.x - them.x, me.y - them.y) < AI.LIB_RANGE;
+      if (near || (!AI.jintori && Math.random() < (c.libRate || 0))) {
         say('zesshou');
         await wait(500);
         if (token === AI.matchId) AI.liberate();
