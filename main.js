@@ -167,6 +167,23 @@
   function airOf(b) {
     return b.plugin.air || b.plugin.type.frictionAir;
   }
+  // はじいてから最初に当たるまでの空気抵抗（#64）。glideAir のある消しゴム（ジャンボ）だけ小さくなる。
+  // 穢れや大きさで変わったぶんも、ふだんの値と同じ割合でかける
+  function glideAirOf(b) {
+    const t = b.plugin.type;
+    return t.glideAir ? airOf(b) * (t.glideAir / t.frictionAir) : airOf(b);
+  }
+  // はじいた消しゴムが何かに当たったら、ふだんの空気抵抗に戻す
+  function endGlide(pairs, attacker) {
+    if (!attacker.plugin.gliding) return;
+    for (const pair of pairs) {
+      if (pair.bodyA.parent !== attacker && pair.bodyB.parent !== attacker) continue;
+      attacker.plugin.gliding = false;
+      attacker.frictionAir = Math.max(attacker.frictionAir, airOf(attacker));
+      return;
+    }
+  }
+
   // 大きさの倍率を入れた消しゴムの形（手の位置やつかめる範囲に使う）
   function sizeOf(b) {
     const t = b.plugin.type;
@@ -403,7 +420,10 @@
       b.plugin.travel = 0;
       b.plugin.lastPos = { x: b.position.x, y: b.position.y };
       b.frictionAir = airOf(b);
+      b.plugin.gliding = false;
     });
+    flick.body.frictionAir = glideAirOf(flick.body);
+    flick.body.plugin.gliding = true;
     jin.beginTurn(erasers);
     fx.setWeakBoost(false);
     phase = 'moving';
@@ -491,6 +511,7 @@
   // パワー最大で、ぶつかった点が相手の弱点の円の中なら黒滅
   Events.on(engine, 'collisionStart', (evt) => {
     if (phase !== 'moving' || !turn) return;
+    endGlide(evt.pairs, erasers[turn.player]);
     if (turn.contact) {
       jin.onCollision(evt.pairs, turn, erasers);
       return;
@@ -869,7 +890,9 @@
   let simState = null;
   Events.on(simEngine, 'collisionStart', (evt) => {
     const st = simState;
-    if (!st || st.contact) return;
+    if (!st) return;
+    endGlide(evt.pairs, st.bodies[st.player]);
+    if (st.contact) return;
     const point = firstContact(evt.pairs, st, st.bodies[st.player], st.bodies[1 - st.player]);
     if (point) {
       st.zesshou = true;
@@ -914,6 +937,8 @@
     const them = bodies[1 - player];
     Body.setVelocity(me, Vector.mult(dir, power * MAX_SPEED));
     Body.setAngularVelocity(me, spin * MAX_SPIN);
+    me.frictionAir = glideAirOf(me);
+    me.plugin.gliding = true;
     jin.simStart(bodies); // 陣取りでは、通った道で消せる広さも数える（#100）
     let still = 0;
     let launched = false;
@@ -1206,7 +1231,7 @@
   // 回転ゲージの値のまま飛ばしたときの、ぶつからなかった場合のコース
   // （main.js の曲がり方と Matter.js の減速を同じ式でまねる）
   function predictPath(body, dir, power, spin) {
-    const fa = airOf(body);
+    const fa = glideAirOf(body); // ぶつからなかった場合のコースなので、ジャンボは当たるまでの空気抵抗（#64）
     let p = { x: body.position.x, y: body.position.y };
     let v = Vector.mult(dir, power * MAX_SPEED);
     let av = spin * MAX_SPIN;
