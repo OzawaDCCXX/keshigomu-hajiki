@@ -964,7 +964,6 @@
     get canLiberate() { return isCpuTurn() && canLiberateNow(); },
     liberate() { return isCpuTurn() && liberate(); },
     LIB_RANGE: 230,
-    get jintori() { return isJintori(); },
     get phase() { return phase; },
     get jintori() { return isJintori(); },
     get shotsLeft() { return jin.shotsLeft; },
