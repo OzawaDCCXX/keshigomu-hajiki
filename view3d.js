@@ -289,11 +289,20 @@
       scene.add(group);
       // 陣取りモードの黒ずみ（#27）のために、元の色を覚えておく
       const mats = mesh.material;
-      return { body, group, depth, fall: null, mats, baseTop: mats[0].color.clone(), baseSide: mats[1].color.clone(), black: -1 };
+      // 作り直すときに解放するもの（#106）。ここで作ったものだけを持つ
+      const owned = [geo, ...mats, mats[0].map];
+      group.children.forEach((c) => { if (c !== mesh) owned.push(c.geometry, c.material); });
+      return { body, group, depth, fall: null, mats, owned, baseTop: mats[0].color.clone(), baseSide: mats[1].color.clone(), black: -1 };
+    }
+
+    // 試合を作り直すたびに古い消しゴムの形・材質・絵を GPU から解放する（#106）
+    function disposeEraserView(v) {
+      scene.remove(v.group);
+      v.owned.forEach((o) => o && o.dispose());
     }
 
     function setErasers(bodies) {
-      eraserViews.forEach((v) => scene.remove(v.group));
+      eraserViews.forEach(disposeEraserView);
       eraserViews = bodies.map(makeEraserView);
     }
 
@@ -538,7 +547,17 @@
       screen, nearDir, setLayout, fitCanvas,
     };
 
+    // 3Dの絵の画素数を、画面に出ている机の大きさに合わせる（#103）。
+    // 大きい画面で机が 900px より大きく出ても、引きのばしてぼやけないようにする（重くなりすぎないよう 2.5 倍まで）
+    const BASE_RATIO = Math.min(window.devicePixelRatio || 1, 2);
+    function fitPixelRatio() {
+      const shown = canvas.clientWidth * (window.devicePixelRatio || 1) / screen.w;
+      const ratio = Math.round(Math.min(Math.max(BASE_RATIO, shown), 2.5) * 20) / 20; // 少しの伸び縮みでは作り直さない
+      if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+    }
+
     function render(now) {
+      fitPixelRatio();
       syncErasers(now);
       resetCamera();
       frameHooks.forEach((fn) => fn(now, api));
