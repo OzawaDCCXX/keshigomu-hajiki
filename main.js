@@ -1206,7 +1206,7 @@
   // 回転ゲージの値のまま飛ばしたときの、ぶつからなかった場合のコース
   // （main.js の曲がり方と Matter.js の減速を同じ式でまねる）
   function predictPath(body, dir, power, spin) {
-    const fa = airOf(body);
+    const fa = glideAirOf(body); // ぶつからなかった場合のコースなので、ジャンボは当たるまでの空気抵抗（#64）
     let p = { x: body.position.x, y: body.position.y };
     let v = Vector.mult(dir, power * MAX_SPEED);
     let av = spin * MAX_SPIN;
