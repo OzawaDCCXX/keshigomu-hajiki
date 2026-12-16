@@ -547,7 +547,17 @@
       screen, nearDir, setLayout, fitCanvas,
     };
 
+    // 3Dの絵の画素数を、画面に出ている机の大きさに合わせる（#103）。
+    // 大きい画面で机が 900px より大きく出ても、引きのばしてぼやけないようにする（重くなりすぎないよう 2.5 倍まで）
+    const BASE_RATIO = Math.min(window.devicePixelRatio || 1, 2);
+    function fitPixelRatio() {
+      const shown = canvas.clientWidth * (window.devicePixelRatio || 1) / screen.w;
+      const ratio = Math.round(Math.min(Math.max(BASE_RATIO, shown), 2.5) * 20) / 20; // 少しの伸び縮みでは作り直さない
+      if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+    }
+
     function render(now) {
+      fitPixelRatio();
       syncErasers(now);
       resetCamera();
       frameHooks.forEach((fn) => fn(now, api));
