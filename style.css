@@ -1174,9 +1174,10 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   .win { top: 6%; }
   .win-word { font-size: clamp(2.6rem, 13vw, 4rem); -webkit-text-stroke-width: 2px; }
   .win-name { margin-top: 2px; padding: 2px 12px; font-size: .85rem; }
-  /* 結果のボタンと「ルール」ボタンが重なるので、結果を出している間は「ルール」を隠す */
-  .stage:has(.result:not([hidden])) .rules-btn { visibility: hidden; }
 }
+/* 結果のボタンと「ルール」ボタンが重なるので、結果を出している間は「ルール」を隠す
+   （スマホ縦だけでなく、スマホ横でも「次の勝負へ（N本目）」と重なる） */
+.stage:has(.result:not([hidden])) .rules-btn { visibility: hidden; }
 
 /* スマホ横向きなど背の低い画面（#55）：見出し・手番・CPUのセリフを1行にまとめ、
    机（とその下のゲージ）が画面の高さに収まるよう机の幅をしぼる */
