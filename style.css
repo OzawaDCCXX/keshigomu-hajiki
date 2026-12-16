@@ -56,8 +56,9 @@ body:has(#stage:not([hidden])) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* 机の幅：画面の幅・900px・（残りの高さ − 下の帯）× 机の縦横比 のいちばん小さいもの */
-  --board-w: min(100cqw, 900px, (100cqh - var(--hud-h, 8px)) * var(--ar-n, 1.607));
+  /* 机の幅：画面の幅・（残りの高さ − 下の帯）× 机の縦横比 の小さいほう。
+     大きい画面（フルHD など）でも机が画面いっぱいまで大きくなるよう、px の上限は置かない（#103） */
+  --board-w: min(100cqw, (100cqh - var(--hud-h, 8px)) * var(--ar-n, 1.607));
 }
 .play:has(#stage[hidden]) { display: none; }
 html:has(#stage:not([hidden])) { overflow: hidden; }
@@ -1174,9 +1175,10 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
   .win { top: 6%; }
   .win-word { font-size: clamp(2.6rem, 13vw, 4rem); -webkit-text-stroke-width: 2px; }
   .win-name { margin-top: 2px; padding: 2px 12px; font-size: .85rem; }
-  /* 結果のボタンと「ルール」ボタンが重なるので、結果を出している間は「ルール」を隠す */
-  .stage:has(.result:not([hidden])) .rules-btn { visibility: hidden; }
 }
+/* 結果のボタンと「ルール」ボタンが重なるので、結果を出している間は「ルール」を隠す
+   （スマホ縦だけでなく、スマホ横でも「次の勝負へ（N本目）」と重なる） */
+.stage:has(.result:not([hidden])) .rules-btn { visibility: hidden; }
 
 /* スマホ横向きなど背の低い画面（#55）：見出し・手番・CPUのセリフを1行にまとめ、
    机（とその下のゲージ）が画面の高さに収まるよう机の幅をしぼる */
@@ -1203,7 +1205,7 @@ body.purge-world .turn, body.purge-world .cpu-talk { opacity: .15; }
     flex-direction: row;
     justify-content: center;
     gap: 10px;
-    --board-w: min(100cqw - var(--hud-w, 0px), 900px, 100cqh * var(--ar-n, 1.607));
+    --board-w: min(100cqw - var(--hud-w, 0px), 100cqh * var(--ar-n, 1.607));
   }
   .hud-band { width: auto; padding-top: 0; }
   .jin-hud {

@@ -84,13 +84,13 @@
   const SCREEN = view.screen; // 画面（重ねるキャンバス）の座標の大きさ。スマホ縦持ちでは縦長になる（#54）
   view.fitCanvas(canvas, dpr);
 
-  // ---- スマホ縦持ちでは机を縦向きに（#54） ----
-  // 幅のせまい縦長の画面なら、カメラを回して机の長い辺を縦にし、手前に自分（ふたりなら先手）を置く。
+  // ---- 縦長の画面では机を縦向きに（#54、#102） ----
+  // 幅のせまい縦長の画面（スマホ縦）か、幅があってもはっきり縦長の画面（iPad 縦など、幅÷高さが 4/5 以下）なら、カメラを回して机の長い辺を縦にし、手前に自分（ふたりなら先手）を置く。
   // 物理（Matter.js）の座標は向きに関係なく同じ。演出のキャンバス（effects.js・jintori.js）は毎フレーム大きさを合わせる
   const stageEl = document.getElementById('stage');
   const playEl = document.getElementById('play');      // 机と下の帯をまとめた対戦画面
   const hudBand = document.getElementById('hud-band'); // 机の下の帯（得点・穢れ）
-  const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
+  const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 600px), (max-aspect-ratio: 4/5)');
   let nearPlayer = 0; // 縦向きのとき手前に来るプレイヤー
   function applyLayout() {
     const portrait = portraitQuery.matches;
@@ -1019,7 +1019,7 @@
       retryBtn.textContent = 'もう一度';
       showResult(`${PLAYERS[champ].name}の勝ち！（${score}）`, champ, note);
     } else {
-      retryBtn.textContent = '次の本へ';
+      retryBtn.textContent = `次の勝負へ（${round + 1}本目）`;
       if (winner === undefined) showResult(`引き分け（${score}）`);
       else showResult(`${PLAYERS[winner].name}が1本！（${score}）`, winner, note);
     }
