@@ -254,7 +254,7 @@
     if ((phase === 'moving' && turn && turn.liberate) || phase === 'liberate') turnEl.textContent = `${name}：白滅！`;
     else if (phase === 'moving' || phase === 'flick') turnEl.textContent = `${name}がはじいた！`;
     else if (phase === 'waiting') turnEl.textContent = '相手の画面と位置を合わせています…';
-    else if (phase === 'grading') turnEl.textContent = '先生が採点しています…';
+    else if (phase === 'grading') turnEl.textContent = online ? '先生が採点しています…' : `先生が採点中…（${matchMedia('(hover: none)').matches ? 'タップ' : 'クリック'}で次へ）`;
     else if (isAutoTurn() && shot && shot.stage === 'power') turnEl.textContent = `${name}：パワーをためている…`;
     else if (isAutoTurn() && shot && shot.stage === 'spin') turnEl.textContent = `${name}：回転を決めている…`;
     else if (isAutoTurn() && drag) turnEl.textContent = `${name}：ねらっている…`;
@@ -416,6 +416,22 @@
     netSend('cancel', null);
     updateTurnLabel();
   }
+
+  // 陣取りの先生の採点は、机をタップ・クリック（または Space/Enter）で飛ばせる（#57）。
+  // オンライン対戦は2台の進み方をそろえるため飛ばさない
+  function skipGrading() {
+    if (phase !== 'grading' || online) return false;
+    return jin.skipGrade();
+  }
+  window.addEventListener('pointerdown', (evt) => {
+    if (phase !== 'grading' || evt.button !== 0 || evt.target.closest('button, a, .rules-overlay')) return;
+    if (!evt.target.closest('#stage')) return;
+    if (skipGrading()) evt.preventDefault();
+  });
+  window.addEventListener('keydown', (evt) => {
+    if (phase !== 'grading' || evt.repeat || (evt.key !== ' ' && evt.key !== 'Enter')) return;
+    if (skipGrading()) evt.preventDefault();
+  });
 
   // ゲージはページのどこをタップ・クリックしても止められる（ボタンの上は除く）
   window.addEventListener('pointerdown', (evt) => {
@@ -876,6 +892,7 @@
     b.plugin.scale = sc;
     b.plugin.air = airOf(src);
     b.plugin.weak = src.plugin.weak;
+    b.plugin.player = src.plugin.player;
     b.plugin.fallen = src.plugin.fallen;
     b.plugin.travel = 0;
     b.plugin.lastPos = { x: src.position.x, y: src.position.y };
@@ -895,6 +912,7 @@
     const them = bodies[1 - player];
     Body.setVelocity(me, Vector.mult(dir, power * MAX_SPEED));
     Body.setAngularVelocity(me, spin * MAX_SPIN);
+    jin.simStart(bodies); // 陣取りでは、通った道で消せる広さも数える（#100）
     let still = 0;
     let launched = false;
     let steps = 0;
@@ -910,6 +928,7 @@
         limitKnockOf(them);
       }
       markFallen(bodies);
+      jin.simStep(bodies);
       still = anyMoving(bodies) ? 0 : still + 1;
     }
     simState = null;
@@ -920,6 +939,7 @@
       targetFell: them.plugin.fallen,
       self: { x: me.position.x, y: me.position.y, angle: me.angle },
       target: { x: them.position.x, y: them.position.y, angle: them.angle },
+      area: jin.simArea(), // [プレイヤー1, プレイヤー2] がこの1手で新しく消す広さ（%）。はじき落としでは [0, 0]
       steps,
     };
   }
@@ -940,6 +960,9 @@
     liberate() { return isCpuTurn() && liberate(); },
     LIB_RANGE: 230,
     get phase() { return phase; },
+    get jintori() { return isJintori(); },
+    get shotsLeft() { return jin.shotsLeft; },
+    get areas() { return jin.scores; },
     get stage() { return shot ? shot.stage : null; },
     get gaugeT0() { return shot ? shot.t0 : 0; },
     get erasers() { return erasers; },
