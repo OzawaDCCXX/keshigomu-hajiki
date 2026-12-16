@@ -424,6 +424,68 @@
       dirty = true;
     }
 
+    // ---- CPUの先読み用：はじいた道で新しく消せる広さを数える（#100） ----
+    // 本番の stamp と同じ形で、まだ誰も消していないマスを数える（盤面は変えない）。
+    // 何十通りも試すので、マスは2つおきに見て4倍して数える
+    const simMark = new Uint16Array(TOTAL);
+    let simGen = 0;
+    let simGain = [0, 0];
+    function simStart(list) {
+      simGain = [0, 0];
+      if (!full) return;
+      if (++simGen > 65535) { simMark.fill(0); simGen = 1; }
+      list.forEach((b) => { b.plugin.sp = { x: b.position.x, y: b.position.y, a: b.angle }; });
+    }
+    function simStamp(body, x, y, angle) {
+      const t = body.plugin.type;
+      const s = body.plugin.scale || 1;
+      const hw = (t.w * s) / 2;
+      const hh = (t.h * s) / 2;
+      const player = body.plugin.player;
+      const R = Math.hypot(hw, hh);
+      const c0 = Math.max(0, Math.floor((x - R - LEFT) / CELL)) & ~1;
+      const c1 = Math.min(COLS - 1, Math.floor((x + R - LEFT) / CELL));
+      const r0 = Math.max(0, Math.floor((y - R - TOP) / CELL)) & ~1;
+      const r1 = Math.min(ROWS - 1, Math.floor((y + R - TOP) / CELL));
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      for (let r = r0; r <= r1; r += 2) {
+        const dy = TOP + (r + 0.5) * CELL - y;
+        for (let c = c0; c <= c1; c += 2) {
+          const i = r * COLS + c;
+          if (owner[i] !== -1 || simMark[i] === simGen) continue;
+          const dx = LEFT + (c + 0.5) * CELL - x;
+          const lx = dx * cos + dy * sin;
+          const ly = -dx * sin + dy * cos;
+          if (Math.abs(lx) <= hw && Math.abs(ly) <= hh) {
+            simMark[i] = simGen;
+            simGain[player] += 4;
+          }
+        }
+      }
+    }
+    function simStep(list) {
+      if (!full) return;
+      list.forEach((b) => {
+        const p = b.plugin;
+        const prev = p.sp;
+        p.sp = { x: b.position.x, y: b.position.y, a: b.angle };
+        if (!prev || p.fallen || !onDesk(b.position.x, b.position.y)) return;
+        const dx = b.position.x - prev.x;
+        const dy = b.position.y - prev.y;
+        const da = b.angle - prev.a;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.05 && Math.abs(da) < 0.002) return;
+        const n = Math.max(1, Math.ceil(Math.max(d / 5, Math.abs(da) / 0.15)));
+        for (let i = 1; i <= n; i++) {
+          const k = i / n;
+          simStamp(b, prev.x + dx * k, prev.y + dy * k, prev.a + da * k);
+        }
+      });
+    }
+    // 先読みで新しく消えた広さ（%）
+    function simArea() { return [pct(simGain[0]), pct(simGain[1])]; }
+
     function onDesk(x, y) {
       return x >= LEFT && x <= LEFT + DESK.w && y >= TOP && y <= TOP + DESK.h;
     }
@@ -879,6 +941,7 @@
       shotsDone = 0;
       slow = null;
       grading = null;
+      skipGrade = null;
       engine.timing.timeScale = 1;
       timers.forEach(clearTimeout);
       timers = [];
@@ -1370,7 +1433,11 @@
       if (!full) { done(); return; }
       const gains = [0, 1].map((p) => pct(gain[p]));
       const sum = gain[0] + gain[1];
+      let finished = false;
       const finish = () => {
+        if (finished) return;
+        finished = true;
+        skipGrade = null;
         kasu.forEach((k) => { k.ready = true; k.block = null; }); // 出たカスは、次のターンから誰でも拾える
         shotsDone++;
         shown = [pct(cells[0]), pct(cells[1])];
@@ -1398,7 +1465,16 @@
       fx.noise(0.35, 0.55, 0.12, 5000, 2);
       requestAnimationFrame(drawGrading);
       timers.push(setTimeout(finish, GRADE_MS));
+      // 採点中のタップで飛ばす（#57）：花丸と手を消し、得点は最後の値にしてすぐ次へ
+      skipGrade = () => {
+        if (!grading) return;
+        grading = null;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        finish();
+      };
     }
+    let skipGrade = null;
 
     // ---- 定規の柵（#35）：陣取りだけ。動かない壁で、まん中と四すみがあいていて、そこから落ちる ----
     const RULER_H = 20;      // 定規の高さ（見た目）
@@ -1534,7 +1610,7 @@
 
     return {
       exportState, importState,
-      start, stop, beginTurn, step, onCollision, onZesshou, grade, updateHud, canLiberate, liberate, canPurge, purge, perfect,
+      start, stop, beginTurn, step, simStart, simStep, simArea, onCollision, onZesshou, grade, updateHud, canLiberate, liberate, canPurge, purge, perfect,
       get purged() { return purged; },
       get black() { return black; },
       setBlack(p, v) { black[p] = v; bodies.forEach(updateAir); updateBlackHud(); }, // オンライン対戦の位置合わせと動作確認用
@@ -1544,6 +1620,8 @@
       fenceClones() { return fenceBodies.length ? rulerBodies() : []; },
       setSeries(text) { seriesText = text; updateHud(); },
       get busy() { return !!slow; },
+      // 先生の採点を飛ばす（採点中でなければ何もしない）。飛ばせたら true
+      skipGrade() { if (!skipGrade) return false; skipGrade(); return true; },
       get shotsLeft() { return turnsEach * 2 - shotsDone; },
       get scores() { return [pct(cells[0]), pct(cells[1])]; },
       // 採点せずに決着したとき（落下）、上の表示を今の広さにそろえる（#72）
