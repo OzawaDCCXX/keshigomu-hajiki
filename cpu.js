@@ -322,7 +322,7 @@
       const spin = Math.random() < 0.3 ? (Math.random() < 0.5 ? -0.35 : 0.35) : 0;
       return { dir: dirOf(base), power: 0.45 + Math.random() * 0.4, spin, zesshou: false };
     }
-    if (c.zesshouRate > 0 && Math.random() < c.zesshouRate) {
+    if (AI.canZesshou && c.zesshouRate > 0 && Math.random() < c.zesshouRate) {
       const z = await findZesshou(c, me, base, token);
       if (z || token !== AI.matchId) return z;
     }
