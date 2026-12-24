@@ -198,8 +198,13 @@
     // 弱点はゆっくり脈打つ。パワーが最大のときは強く光って「狙える」ことを知らせる
     let weakBoost = 0;
     function setWeakBoost(on) { weakBoost = on ? 1 : 0; }
+    // 黒滅がまだ出ない間（#136）は、弱点の場所だけ分かるよう暗くして脈打たせない
+    let weakSealed = false;
+    function setWeakSealed(on) { weakSealed = on; }
     view.addFrameHook((now) => {
       weakGlows.forEach((w) => {
+        w.sprite.visible = !weakSealed;
+        if (weakSealed) { w.ring.material.opacity = 0.3; return; }
         const pulse = 0.5 + 0.5 * Math.sin(now / 260 + w.phase);
         const size = w.r * (2.2 + 0.5 * pulse + weakBoost * 0.9);
         w.sprite.scale.set(size, size, 1);
@@ -1697,6 +1702,6 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
-    return { attachWeak, clearWeak, setWeakBoost, zesshou, victory, shave, liberate, purge, clear, tone, noise };
+    return { attachWeak, clearWeak, setWeakBoost, setWeakSealed, zesshou, victory, shave, liberate, purge, clear, tone, noise };
   };
 })();

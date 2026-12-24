@@ -56,6 +56,14 @@
   // 陣取りモードの黒滅は「相手を削る」技（#27）。吹き飛びは控えめにし、一撃で落ちない決まりもそのまま効かせる
   const JIN_ZESSHOU_SPEED = 14;
 
+  // ---- はじき落としの出だしの決まり（#136、#137） ----
+  // 黒滅は、この回数だけはじき終わるまで出ない（2 = おたがい1回ずつ）。
+  // ないと、回転で曲げた1手目で黒滅が決まり、後手が一度もはじけずに1本終わることがある
+  const SEAL_TURNS = 2;
+  // その本の1手目だけ、はじく速さに掛ける倍率。先にふちへ追いこめる先手の有利をへらす。
+  // さとるくんの腕前どうし・同じ消しゴムの計測で、先手の勝ちは 69%（決まりなし）→ 55%（0.6）
+  const FIRST_SPEED = 0.6;
+
   // 「止まった」とみなす速さ
   const STOP_SPEED = 0.08;
   const STOP_ANGULAR = 0.004;
@@ -153,6 +161,14 @@
   // この画面からは操作できない番（CPUか、オンラインの相手）
   function isAutoTurn() {
     return isCpuTurn() || isRemoteTurn();
+  }
+  // no 回目（1から）のはじきで、黒滅がまだ封じられているか（#136）。陣取りの黒滅は一撃で落ちないので封じない
+  function isSealed(no) {
+    return !isJintori() && no <= SEAL_TURNS;
+  }
+  // no 回目（1から）のはじきの、パワー100%のときの速さ（#137）
+  function maxSpeedAt(no) {
+    return !isJintori() && no === 1 ? MAX_SPEED * FIRST_SPEED : MAX_SPEED;
   }
   // オンライン対戦なら相手に送る（net.js）
   function netSend(kind, data) {
@@ -327,6 +343,7 @@
   }
 
   canvas.addEventListener('pointerdown', (evt) => {
+    if (evt.button !== 0) return; // つかめるのは左ボタン（タッチ・ペンも0）だけ（#138）
     if (phase !== 'aim' || drag || shot || isAutoTurn()) return;
     const point = toWorld(evt);
     const mine = erasers[current];
@@ -392,7 +409,8 @@
     startFlick(now, shot.dir, shot.power, spin);
   }
 
-  function startFlick(now, dir, power, spin) {
+  // open = true なら出だしでも黒滅を封じない（開発用の確認機能だけが使う）
+  function startFlick(now, dir, power, spin, open = false) {
     const body = erasers[current];
     turnNo++;
     flick = {
@@ -402,10 +420,11 @@
       y: body.position.y,
       angle: body.angle,
       dir,
-      velocity: Vector.mult(dir, power * MAX_SPEED),
+      velocity: Vector.mult(dir, power * maxSpeedAt(turnNo)),
       spin: spin * MAX_SPIN,
       power,
       player: current,
+      open,
       hit: false,
     };
     shot = null;
@@ -418,7 +437,7 @@
     Body.setVelocity(flick.body, flick.velocity);
     Body.setAngularVelocity(flick.body, flick.spin);
     flick.hit = true;
-    turn = { player: flick.player, maxPower: flick.power >= MAX_POWER, contact: false, zesshou: false };
+    turn = { player: flick.player, maxPower: flick.power >= MAX_POWER && (flick.open || !isSealed(turnNo)), contact: false, zesshou: false };
     erasers.forEach((b) => {
       b.plugin.travel = 0;
       b.plugin.lastPos = { x: b.position.x, y: b.position.y };
@@ -466,9 +485,8 @@
     evt.preventDefault();
     stopGauge();
   });
-  canvas.addEventListener('contextmenu', (evt) => {
-    if (shot) evt.preventDefault();
-  });
+  // 机の上では右クリックのメニューを出さない（引っぱっている途中や、やり直しの右クリックで重なるため #138）
+  canvas.addEventListener('contextmenu', (evt) => evt.preventDefault());
   window.addEventListener('keydown', (evt) => {
     if (!shot || isAutoTurn()) return;
     if (evt.key === ' ' || evt.key === 'Enter') {
@@ -783,7 +801,7 @@
         drag = null;
         if (d.turnNo !== turnNo + 1) return;
         applyState(d.state);
-        startFlick(performance.now(), d.dir, d.power, d.spin);
+        startFlick(performance.now(), d.dir, d.power, d.spin, !!d.open);
         return;
       }
       updateTurnLabel();
@@ -934,11 +952,11 @@
     const bodies = erasers.map(cloneEraser);
     Composite.add(simEngine.world, bodies);
     Composite.add(simEngine.world, jin.fenceClones()); // 陣取りの定規の柵（#35）
-    const st = { player, bodies, maxPower: power >= MAX_POWER, contact: false, zesshou: false, zesshouDir: null };
+    const st = { player, bodies, maxPower: power >= MAX_POWER && !isSealed(turnNo + 1), contact: false, zesshou: false, zesshouDir: null };
     simState = st;
     const me = bodies[player];
     const them = bodies[1 - player];
-    Body.setVelocity(me, Vector.mult(dir, power * MAX_SPEED));
+    Body.setVelocity(me, Vector.mult(dir, power * maxSpeedAt(turnNo + 1)));
     Body.setAngularVelocity(me, spin * MAX_SPIN);
     me.frictionAir = glideAirOf(me);
     me.plugin.gliding = true;
@@ -999,6 +1017,8 @@
     POWER_GAUGE_PERIOD,
     SPIN_GAUGE_PERIOD,
     MAX_POWER,
+    // 次のはじきで黒滅をねらえるか（出だしは封じられている #136）
+    get canZesshou() { return !isSealed(turnNo + 1); },
     simulate: simulateShot,
     edgeDistance,
     // 引っぱっている指の位置（手と点線が人間のときと同じように出る）
@@ -1124,7 +1144,7 @@
     if (!next) wins = [0, 0];
     round = next ? round + 1 : 1;
     retryBtn.textContent = 'もう一度';
-    resetGame({ keepBlack: next, first: next ? lastLoser : 0 }); // 次の本は負けた側から
+    resetGame({ keepBlack: next, first: isJintori() ? 0 : lastLoser }); // 次の本も「もう一度」も、直前に負けた側から（#137）
   });
 
   // オンライン対戦で相手との接続が切れた／相手が部屋を出た
@@ -1166,7 +1186,7 @@
       PLAYERS[1].name = cpu ? cpu.name : 'プレイヤー2';
     }
     const next = !!evt.detail.next; // オンライン対戦の3本先取の続き
-    if (!next) wins = [0, 0];
+    if (!next) { wins = [0, 0]; lastLoser = 0; }
     round = next ? round + 1 : 1;
     retryBtn.textContent = 'もう一度';
     resetGame(online ? { weak: evt.detail.online.weak, first: evt.detail.online.first, keepBlack: next } : {});
@@ -1236,7 +1256,7 @@
   function predictPath(body, dir, power, spin) {
     const fa = glideAirOf(body); // ぶつからなかった場合のコースなので、ジャンボは当たるまでの空気抵抗（#64）
     let p = { x: body.position.x, y: body.position.y };
-    let v = Vector.mult(dir, power * MAX_SPEED);
+    let v = Vector.mult(dir, power * maxSpeedAt(turnNo + 1));
     let av = spin * MAX_SPIN;
     const pts = [p];
     for (let i = 0; i < 600 && Vector.magnitude(v) >= STOP_SPEED; i++) {
@@ -1365,6 +1385,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
     libBtn.hidden = !(canLiberateNow() && !isAutoTurn());
+    fx.setWeakSealed(isSealed(phase === 'aim' ? turnNo + 1 : turnNo));
     if (phase !== 'aim' || !erasers.length) return;
     const b = erasers[current];
 
@@ -1412,7 +1433,7 @@
         if (power > 0.02) drawPrediction(b, shot.dir, power, 0, 'ここまで');
       }
       drawGauges(ctx, power, spin);
-      fx.setWeakBoost(power >= MAX_POWER);
+      fx.setWeakBoost(power >= MAX_POWER && !isSealed(turnNo + 1));
     } else {
       fx.setWeakBoost(false);
     }
@@ -1488,8 +1509,11 @@
     ctx.fillText('パワー', x - 10, y + h / 2);
     ctx.textAlign = 'left';
     ctx.fillText(`${Math.round(power * 100)}%`, x + w + 10, y + h / 2);
-    // 最大のときは、弱点に当てれば黒滅になることを知らせる
-    if (power >= MAX_POWER) {
+    // 最大のときは、弱点に当てれば黒滅になることを知らせる。
+    // はじき落としの1手目はパワーを決める間ずっと、力がひかえめなことを知らせる（#137）
+    const soft = maxSpeedAt(turnNo + 1) < MAX_SPEED;
+    const isMax = power >= MAX_POWER;
+    if (isMax || (soft && active === 'power')) {
       ctx.save();
       ctx.globalAlpha = 1;
       ctx.font = 'bold 15px system-ui, sans-serif';
@@ -1498,9 +1522,11 @@
       ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(20,0,0,0.85)';
-      const msg = 'MAX！ 相手の光る弱点に当てると「黒滅」';
+      const msg = soft ? '1手目は力ひかえめ'
+        : isSealed(turnNo + 1) ? 'MAX！（黒滅はおたがい1回はじいてから）'
+          : 'MAX！ 相手の光る弱点に当てると「黒滅」';
       ctx.strokeText(msg, x + w / 2, GAUGE.powerY - 16);
-      ctx.fillStyle = '#ff3b3b';
+      ctx.fillStyle = isMax ? '#ff3b3b' : '#ffffff';
       ctx.fillText(msg, x + w / 2, GAUGE.powerY - 16);
       ctx.restore();
     }
@@ -1573,7 +1599,7 @@
     Body.setPosition(a, p);
     Body.setAngle(a, Math.atan2(n.y, n.x));
     Body.setVelocity(a, { x: 0, y: 0 });
-    window.keshigomu.debugShoot(-n.x, -n.y, 1, 0);
+    window.keshigomu.debugShoot(-n.x, -n.y, 1, 0, true);
   }
   function devCommand(k) {
     if (k === 'x') { devToggle(); return; }
@@ -1637,11 +1663,11 @@
     runner,
     fx,
     // 動作確認用：向き (dx, dy)・パワー 0〜1・回転 -1〜1 で今の手番の消しゴムをはじく
-    debugShoot(dx, dy, power, spin = 0) {
+    debugShoot(dx, dy, power, spin = 0, open = false) {
       if (phase !== 'aim' || isAutoTurn()) return false;
       const dir = Vector.normalise({ x: dx, y: dy });
-      netSend('shot', { dir, power, spin, state: snapshot(), turnNo: turnNo + 1 });
-      startFlick(performance.now(), dir, power, spin);
+      netSend('shot', { dir, power, spin, state: snapshot(), turnNo: turnNo + 1, open });
+      startFlick(performance.now(), dir, power, spin, open);
       return true;
     },
     view,

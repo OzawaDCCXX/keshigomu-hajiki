@@ -461,7 +461,21 @@
   window.addEventListener('keshigomu:opponent', (e) => {
     if (!e.detail.online && conn) { leave(true); resetPanel(); setStatus(''); }
   });
-  window.addEventListener('pagehide', () => { if (conn) leave(true); });
+  // ページを離れたら部屋を出る。ブラウザの「戻る」などでページがそのまま復元されたとき（bfcache）は、
+  // もう部屋にいないので、対戦が終わったことを知らせる（#139）
+  let leftOnHide = ''; // 離れたときの状態：'match' 対戦中 / 'room' 部屋待ち・入室中 / '' オンラインではない
+  window.addEventListener('pagehide', () => {
+    leftOnHide = !conn ? '' : inMatch ? 'match' : 'room';
+    if (conn) leave(true);
+  });
+  window.addEventListener('pageshow', (evt) => {
+    const was = leftOnHide;
+    leftOnHide = '';
+    if (!evt.persisted || !was) return;
+    resetPanel();
+    if (was === 'match') lost('ページを離れたので対戦が終わりました');
+    else setStatus('ページを離れたので部屋を出ました。もう一度ためしてください。', 'error');
+  });
 
   window.keshigomuNetDebug = { get conn() { return conn; }, get peer() { return peer; }, get local() { return local; }, clientId };
   panelEl.dataset.ready = 'true';
